@@ -5,11 +5,14 @@ import {
   Clock,
   Cpu,
   GlobeLock,
+  Info,
   Layers,
+  Lock,
   ShieldAlert,
   Snowflake,
 } from "lucide-react";
 import type {
+  AuthSession,
   DataProvenance,
   TelemetryCapture,
   WatcherEvaluationEntry,
@@ -28,6 +31,10 @@ interface WorkloadOverviewProps {
   telemetry: TelemetryCapture | null;
   evaluations: WatcherEvaluationEntry[];
   provenance: DataProvenance;
+  authSession: AuthSession | null;
+  liveApplyEnabled: boolean | null;
+  paused: boolean | null;
+  sessionExpired: boolean;
 }
 
 export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
@@ -35,6 +42,10 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
   telemetry,
   evaluations,
   provenance,
+  authSession,
+  liveApplyEnabled,
+  paused,
+  sessionExpired,
 }) => {
   const snow = deriveSnowLevel(evaluations);
   const summary = telemetry?.summary;
@@ -67,13 +78,69 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 text-fuchsia-700" />
             <span>
-              <strong>Isolated Mock Harness Replay (P1.9–P1.11):</strong> Incident lifecycle
-              states below were produced locally by{" "}
-              <span className="font-mono">frostwatch.response.Response</span> against mocked
-              WAFv2/DynamoDB adapters — <strong>not</strong> live AWS execution. Telemetry KPIs
-              above still show the static captured AWS snapshot.
+              <strong>Isolated Mock Harness Replay:</strong> Incident lifecycle states below were
+              produced locally by <span className="font-mono">frostwatch.response.Response</span>{" "}
+              against mocked WAFv2/DynamoDB adapters — <strong>not</strong> live AWS execution.
+              Telemetry KPIs below show the static captured AWS snapshot.
             </span>
           </div>
+        </div>
+      )}
+
+      {(isLiveApi || sessionExpired) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-xs ${
+            sessionExpired
+              ? "border-red-300 bg-red-50 text-red-950"
+              : liveApplyEnabled
+                ? "border-amber-300 bg-amber-50 text-amber-950"
+                : "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Lock className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>
+                Backend <span className="font-mono">live_apply_enabled</span>:{" "}
+                {liveApplyEnabled === null
+                  ? "unknown"
+                  : liveApplyEnabled
+                    ? "TRUE (Live Execution Active)"
+                    : "FALSE (Live Mitigations Disabled)"}
+              </strong>
+              {" · "}
+              {liveApplyEnabled
+                ? "Approvals with an authorized Cognito operator token submit asynchronous response execution."
+                : "Safe read-only enforcement mode: backend rejects approvals with 409 live_apply_disabled."}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+            <span className="rounded border border-current/20 bg-white/80 px-2 py-0.5">
+              paused={paused === null ? "—" : String(paused)}
+            </span>
+            {authSession && (
+              <span className="rounded border border-current/20 bg-white/80 px-2 py-0.5">
+                group={authSession.groups.join(",") || "none"} (
+                {authSession.role === "operator"
+                  ? "operators"
+                  : authSession.role === "reader"
+                    ? "read-only"
+                    : "no access"}
+                )
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isLiveApi && !telemetry && (
+        <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-950">
+          <Info className="h-4 w-4 shrink-0 text-sky-700" />
+          <span>
+            Live telemetry is awaiting the first persisted capture from the scheduled Watcher (
+            <span className="font-mono">telemetry: null</span>). API reads never invoke live probes
+            or Bedrock calls.
+          </span>
         </div>
       )}
 

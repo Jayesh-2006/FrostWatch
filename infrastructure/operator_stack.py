@@ -1,0 +1,195 @@
+"""Operator services attached to the existing owned workload stack."""
+from aws_cdk import (
+    ArnFormat, Aws, CfnCondition, CfnOutput, CfnParameter, Duration, Fn, RemovalPolicy,
+    aws_apigateway as api, aws_cognito as cognito, aws_dynamodb as dynamodb,
+    aws_events as events, aws_events_targets as event_targets, aws_iam as iam,
+    aws_lambda as lambda_, aws_stepfunctions as sfn,
+)
+
+from infrastructure.settings import PREFIX
+
+
+def workflow_definition(worker):
+    invoke = f"arn:{Aws.PARTITION}:states:::lambda:invoke"
+
+    def call(operation, end=False):
+        state = {"Type": "Task", "Resource": invoke,
+                 "Parameters": {"FunctionName": worker.function_arn,
+                                "Payload": {"operation": operation, "incident_id.$": "$.incident_id"}},
+                 "Retry": [{"ErrorEquals": ["WorkerBusy", "Lambda.TooManyRequestsException", "Lambda.ServiceException"],
+                            "IntervalSeconds": 3, "BackoffRate": 2, "MaxAttempts": 5}]}
+        if end:
+            state["End"] = True
+        else:
+            state.update(ResultSelector={"state.$": "$.Payload.state"}, ResultPath="$.work", Next="Continue?")
+        return state
+
+    return {"StartAt": "Wait for operator", "TimeoutSeconds": 1200, "States": {
+        "Wait for operator": {
+            "Type": "Task", "Resource": invoke + ".waitForTaskToken", "TimeoutSeconds": 200,
+            "Parameters": {"FunctionName": worker.function_arn, "Payload": {
+                "operation": "await", "incident_id.$": "$.incident_id", "token.$": "$$.Task.Token",
+            }},
+            "Retry": [{"ErrorEquals": ["WorkerBusy", "Lambda.TooManyRequestsException", "Lambda.ServiceException"],
+                       "IntervalSeconds": 3, "BackoffRate": 2, "MaxAttempts": 5}],
+            "ResultPath": "$.approval", "Next": "Approved?",
+            "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Expire"}],
+        },
+        "Approved?": {"Type": "Choice", "Choices": [
+            {"Variable": "$.approval.decision", "StringEquals": "approved", "Next": "Advance"},
+        ], "Default": "Done"},
+        "Advance": call("advance"),
+        "Expire": call("expire", end=True),
+        "Continue?": {"Type": "Choice", "Choices": [
+            {"Variable": "$.work.state", "StringEquals": state, "Next": "Wait"}
+            for state in ("VERIFYING", "APPLYING", "ROLLING_BACK", "PENDING_APPROVAL")
+        ], "Default": "Done"},
+        "Wait": {"Type": "Wait", "Seconds": 15, "Next": "Advance"},
+        "Done": {"Type": "Succeed"},
+    }}
+
+
+def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, stage_arn, acl, app_logs, waf_logs):
+    key = CfnParameter(stack, "OperatorArtifactKey", default="", allowed_pattern=r"(operator/[a-f0-9]{64}\.zip)?")
+    origin = CfnParameter(stack, "OperatorOrigin", default="http://localhost:5174",
+                          allowed_pattern=r"https://[a-zA-Z0-9.-]+(:[0-9]+)?|http://localhost:[0-9]+")
+    callback = CfnParameter(stack, "OperatorCallbackUrl", default="http://localhost:5174/",
+                            allowed_pattern=r"(https://[a-zA-Z0-9.-]+(:[0-9]+)?|http://localhost:[0-9]+)/[^\s#]*")
+    live = CfnParameter(stack, "EnableLiveApply", default="false", allowed_values=["true", "false"])
+    bedrock = CfnParameter(stack, "EnableScheduledBedrock", default="true", allowed_values=["true", "false"])
+    enabled = CfnCondition(stack, "HasOperatorPackage",
+                           expression=Fn.condition_not(Fn.condition_equals(key.value_as_string, "")))
+    existing = set(stack.node.children)
+    journal = stack.table("IncidentJournal", "journal", "workload_id", sort_key="record_key", ttl="expires_at")
+    journal.add_global_secondary_index(index_name="opened",
+                                       partition_key=dynamodb.Attribute(name="workload_id",
+                                                                        type=dynamodb.AttributeType.STRING),
+                                       sort_key=dynamodb.Attribute(name="opened", type=dynamodb.AttributeType.STRING))
+    pool = cognito.UserPool(stack, "OperatorPool", self_sign_up_enabled=False, sign_in_aliases=cognito.SignInAliases(
+        username=True), password_policy=cognito.PasswordPolicy(min_length=14),
+        account_recovery=cognito.AccountRecovery.NONE, removal_policy=RemovalPolicy.DESTROY)
+    domain = pool.add_domain("Domain", cognito_domain=cognito.CognitoDomainOptions(
+        domain_prefix=f"{PREFIX}-{Aws.ACCOUNT_ID}"))
+    scopes = [cognito.OAuthScope.OPENID, cognito.OAuthScope.COGNITO_ADMIN]
+    login_client = pool.add_client("Browser", generate_secret=False, prevent_user_existence_errors=True,
+                                   auth_flows=cognito.AuthFlow(admin_user_password=True),
+                                   access_token_validity=Duration.minutes(15),
+                                   id_token_validity=Duration.minutes(15),
+                                   refresh_token_validity=Duration.hours(1),
+                                   o_auth=cognito.OAuthSettings(
+                                       flows=cognito.OAuthFlows(authorization_code_grant=True),
+                                       scopes=scopes, callback_urls=[callback.value_as_string]))
+    for group in ("readers", "operators"):
+        cognito.CfnUserPoolGroup(stack, group.capitalize(), group_name=group, user_pool_id=pool.user_pool_id)
+
+    issuer = f"https://cognito-idp.{Aws.REGION}.{Aws.URL_SUFFIX}/{pool.user_pool_id}"
+    execution_name = f"{PREFIX}-response"
+    workflow_arn = stack.format_arn(service="states", resource="stateMachine", resource_name=execution_name,
+                                   arn_format=ArnFormat.COLON_RESOURCE_NAME)
+    common = {"JOURNAL_TABLE": journal.table_name, "LIVE_APPLY": live.value_as_string}
+    runtime = {**common, "WORKLOAD_ACL": acl.attr_arn, "WORKLOAD_STAGE": stage_arn,
+               "WORKLOAD_API_ID": rest.rest_api_id, "WORKLOAD_URL": rest.url, "CONFIG_TABLE": config_table.table_name,
+               "APP_ARN": app.function_arn, "APP_LOG_GROUP": app_logs.log_group_name,
+               "WAF_LOG_GROUP": waf_logs.log_group_name, "DEPLOYMENT_ID": Aws.STACK_ID,
+               "TELEMETRY_TABLE": telemetry_table.table_name}
+
+    def policy(role, actions, resources, **options):
+        role.add_to_policy(iam.PolicyStatement(actions=actions, resources=resources, **options))
+
+    def function(name, entrypoint, environment, memory, timeout):
+        physical = f"{PREFIX}-{name.lower()}"
+        log_group = stack.log_group(name + "Logs", f"/aws/lambda/{physical}")
+        role = iam.Role(stack, name + "Role", path="/frostwatch/",
+                        assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"))
+        policy(role, ["logs:CreateLogStream", "logs:PutLogEvents"], [log_group.log_group_arn])
+        worker = lambda_.Function(stack, name, function_name=physical, role=role, log_group=log_group,
+                                  runtime=lambda_.Runtime.PYTHON_3_12, code=lambda_.Code.from_bucket(
+                                      bucket, key.value_as_string), handler=entrypoint, timeout=Duration.seconds(timeout),
+                                  memory_size=memory,
+                                  environment=environment)
+        return worker, role
+
+    operator, operator_role = function("Operator", "infrastructure.operator_api.handler",
+                                       {**common, "OPERATOR_ORIGIN": origin.value_as_string,
+                                        "OPERATOR_CLIENT_ID": login_client.user_pool_client_id,
+                                        "OPERATOR_ISSUER": issuer}, 256, 8)
+    watcher, watcher_role = function("Watcher", "infrastructure.operator_runtime.watcher",
+                                     {**runtime, "BEDROCK_ENABLED": bedrock.value_as_string}, 512, 85)
+    worker, worker_role = function("Responder", "infrastructure.operator_runtime.responder",
+                                    {**runtime, "WORKFLOW_ARN": workflow_arn}, 512, 55)
+    policy(operator_role, ["dynamodb:GetItem", "dynamodb:PutItem"], [journal.table_arn])
+    policy(operator_role, ["dynamodb:Query"], [journal.table_arn + "/index/opened"])
+    for role in (watcher_role, worker_role):
+        policy(role, ["dynamodb:GetItem", "dynamodb:PutItem"], [journal.table_arn])
+        policy(role, ["logs:FilterLogEvents"], [app_logs.log_group_arn, waf_logs.log_group_arn])
+        policy(role, ["wafv2:GetWebACL", "wafv2:GetWebACLForResource"], [acl.attr_arn])
+        policy(role, ["apigateway:GET"], [stage_arn])
+        policy(role, ["dynamodb:GetItem"], [config_table.table_arn])
+    policy(watcher_role, ["dynamodb:UpdateItem"], [journal.table_arn],
+           conditions={"ForAllValues:StringLike": {"dynamodb:Attributes": [
+               "workload_id", "record_key", "investigations", "expires_at",
+           ]}})
+    policy(watcher_role, ["dynamodb:PutItem"], [telemetry_table.table_arn])
+    policy(watcher_role, ["lambda:InvokeFunction"], [app.function_arn])
+    policy(watcher_role, ["bedrock:InvokeModel"], [
+        f"arn:{Aws.PARTITION}:bedrock:{Aws.REGION}::foundation-model/amazon.nova-micro-v1:0",
+    ])
+    policy(worker_role, ["dynamodb:Query"], [journal.table_arn + "/index/opened"])
+    policy(worker_role, ["dynamodb:ConditionCheckItem", "dynamodb:DeleteItem"], [journal.table_arn])
+    policy(worker_role, ["dynamodb:UpdateItem"], [config_table.table_arn])
+    policy(worker_role, ["wafv2:UpdateWebACL"], [acl.attr_arn])
+    policy(worker_role, ["states:StartExecution"], [workflow_arn])
+    # Callback APIs use a Step Functions task token as the resource selector.
+    policy(worker_role, ["states:SendTaskSuccess"], ["*"],
+           conditions={"StringEquals": {"aws:RequestedRegion": Aws.REGION}})
+
+    state_role = iam.Role(stack, "ResponseWorkflowRole", path="/frostwatch/",
+                          assumed_by=iam.ServicePrincipal("states.amazonaws.com", conditions={
+                              "StringEquals": {"aws:SourceAccount": Aws.ACCOUNT_ID},
+                              "ArnEquals": {"aws:SourceArn": workflow_arn},
+                          }))
+    policy(state_role, ["lambda:InvokeFunction"], [worker.function_arn])
+    state = sfn.CfnStateMachine(stack, "ResponseWorkflow", role_arn=state_role.role_arn,
+                                state_machine_name=execution_name, state_machine_type="STANDARD",
+                                definition=workflow_definition(worker))
+
+    for name, target in (("Watch", watcher), ("Cleanup", worker)):
+        rule = events.Rule(stack, name + "Schedule", schedule=events.Schedule.rate(Duration.minutes(1)))
+        rule.add_target(event_targets.LambdaFunction(target, max_event_age=Duration.minutes(1), retry_attempts=0))
+        lambda_.EventInvokeConfig(stack, name + "Invocation", function=target,
+                                  max_event_age=Duration.minutes(1), retry_attempts=0)
+
+    operator_api = api.RestApi(stack, "OperatorApi", rest_api_name=f"{PREFIX}-operator",
+                               endpoint_types=[api.EndpointType.REGIONAL], cloud_watch_role=False,
+                               deploy_options=api.StageOptions(stage_name="operator", throttling_rate_limit=2,
+                                                               throttling_burst_limit=5))
+    authorizer = api.CognitoUserPoolsAuthorizer(stack, "OperatorAuthorizer", cognito_user_pools=[pool])
+    integration = api.LambdaIntegration(operator, allow_test_invoke=False)
+    for route, verb in (
+        ("health", "GET"), ("workloads/{workloadId}/metrics", "GET"), ("incidents", "GET"),
+        ("incidents/{incidentId}", "GET"), ("incidents/{incidentId}/approve", "POST"),
+        ("incidents/{incidentId}/reject", "POST"), ("workloads/{workloadId}/pause", "POST"),
+    ):
+        resource = operator_api.root.resource_for_path(route)
+        resource.add_method(verb, integration, authorizer=authorizer, authorization_type=api.AuthorizationType.COGNITO,
+                            authorization_scopes=[cognito.OAuthScope.COGNITO_ADMIN.scope_name])
+        resource.add_method("OPTIONS", integration)
+    for status in ("DEFAULT_4XX", "DEFAULT_5XX", "UNAUTHORIZED", "ACCESS_DENIED", "THROTTLED"):
+        operator_api.add_gateway_response(status, type=api.ResponseType.of(status),
+                                          response_headers={"Access-Control-Allow-Origin": "'" + origin.value_as_string + "'"},
+                                          templates={"application/json": '{"error":"gateway_error","message":$context.error.messageString}'})
+
+    outputs = {"OperatorApiUrl": operator_api.url, "OperatorUserPoolId": pool.user_pool_id,
+               "OperatorClientId": login_client.user_pool_client_id, "OperatorIssuer": issuer,
+               "OperatorLoginUrl": domain.base_url() + "/oauth2/authorize",
+               "OperatorTokenUrl": domain.base_url() + "/oauth2/token",
+               "OperatorOriginUrl": origin.value_as_string, "OperatorRedirectUrl": callback.value_as_string,
+               "IncidentJournalName": journal.table_name, "ResponseWorkflowArn": state.attr_arn,
+               "WatcherName": watcher.function_name, "ResponderName": worker.function_name}
+    for output, value in outputs.items():
+        CfnOutput(stack, output, value=value, condition=enabled)
+    for construct in stack.node.children:
+        if construct not in existing and construct is not enabled and not isinstance(construct, CfnOutput):
+            for resource in [construct, *construct.node.find_all()]:
+                if hasattr(resource, "cfn_options"):
+                    resource.cfn_options.condition = enabled

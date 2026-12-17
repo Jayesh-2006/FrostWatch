@@ -42,6 +42,12 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
   const [chartView, setChartView] = useState<"window" | "incident">(
     telemetry ? "window" : "incident"
   );
+  const activeView =
+    chartView === "incident" && !selectedIncident && telemetry
+      ? "window"
+      : chartView === "window" && !telemetry && selectedIncident
+        ? "incident"
+        : chartView;
 
   const minuteSeries = (telemetry?.minutes ?? []).map((m) => ({
     minute: formatUtcMinute(m.start),
@@ -134,14 +140,14 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
           </h2>
           <span
             className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-              chartView === "window" && !isLiveApi
+              activeView === "window" && !isLiveApi
                 ? "bg-teal-50 text-teal-800"
-                : chartView === "incident"
+                : activeView === "incident"
                   ? "bg-amber-50 text-amber-800"
                   : "bg-emerald-50 text-emerald-800"
             }`}
           >
-            {chartView === "window"
+            {activeView === "window"
               ? isLiveApi
                 ? "LIVE API SERIES"
                 : "CAPTURED AWS TELEMETRY"
@@ -155,7 +161,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
             disabled={!telemetry}
             onClick={() => setChartView("window")}
             className={`rounded px-3 py-1 font-medium transition-colors disabled:opacity-40 ${
-              chartView === "window"
+              activeView === "window"
                 ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
             }`}
@@ -167,7 +173,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
             disabled={!selectedIncident}
             onClick={() => setChartView("incident")}
             className={`inline-flex items-center gap-1.5 rounded px-3 py-1 font-medium transition-colors disabled:opacity-40 ${
-              chartView === "incident"
+              activeView === "incident"
                 ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
             }`}
@@ -178,7 +184,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         </div>
       </div>
 
-      {chartView === "window" && telemetry ? (
+      {activeView === "window" && telemetry ? (
         <div className="space-y-4 p-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Chart 1: Traffic & WAF Edge Requests */}
@@ -422,7 +428,9 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         </div>
       ) : (
         <div className="p-6 text-center text-xs text-slate-500">
-          No telemetry window or incident evidence loaded.
+          {isLiveApi && !telemetry
+            ? "Connected to Live Operator API — no completed telemetry window persisted yet."
+            : "No telemetry window or incident evidence loaded."}
         </div>
       )}
     </section>

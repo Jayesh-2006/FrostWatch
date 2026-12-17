@@ -5,6 +5,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  buildAuthSessionFromAccessToken,
+  buildCognitoAuthorizeUrl,
+  decodeAccessTokenClaims,
+  resolveCognitoUrls,
+} from "../src/services/cognitoAuth.ts";
+import {
+  MIN_POLL_INTERVAL_MS,
+  OperatorApiError,
+  fetchLiveOperatorSnapshot,
   parseImportedText,
   submitOperatorDecision,
   toggleWorkloadPause,
@@ -24,7 +33,13 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.resolve(__dirname, "../src/fixtures");
 
-test("saved P1.8 refinement fixture preserves suites and sandbox_results", () => {
+function makeJwt(payload: Record<string, unknown>): string {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${header}.${body}.mock-signature`;
+}
+
+test("saved sandbox refinement fixture preserves suites and sandbox_results", () => {
   const rows = JSON.parse(
     fs.readFileSync(path.join(FIXTURES_DIR, "refinementMicro.json"), "utf8")
   );
@@ -63,7 +78,7 @@ test("saved P1.8 refinement fixture preserves suites and sandbox_results", () =>
   assert.equal(cacheSandbox.cache_observation.source, "isolated_storefront");
 });
 
-test("saved P1.9-P1.11 mock lifecycle fixture covers approval, execution, verification, rollback, and NEEDS_REVIEW", () => {
+test("saved mock lifecycle fixture covers approval, execution, verification, rollback, and NEEDS_REVIEW", () => {
   const cases = JSON.parse(
     fs.readFileSync(path.join(FIXTURES_DIR, "responseLifecycleReplay.json"), "utf8")
   );
@@ -121,7 +136,75 @@ test("parseImportedText handles telemetry capture JSON and rejects invalid files
   assert.throws(() => parseImportedText('{"foo": 1}', "unknown.json"), /No valid Frostwatch/);
 });
 
-test("authenticated operator API helpers enforce bearer token and never fake responses", async () => {
+test("cognito auth validates access tokens, rejects ID tokens, tracks group roles, and builds S256 PKCE URLs", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const readerJwt = makeJwt({
+    sub: "11111111-1111-4111-8111-111111111111",
+    username: "auditor",
+    token_use: "access",
+    "cognito:groups": ["readers"],
+    exp: nowSec + 900,
+    client_id: "client-123",
+  });
+  const operatorJwt = makeJwt({
+    sub: "22222222-2222-4222-8222-222222222222",
+    username: "oncall",
+    token_use: "access",
+    "cognito:groups": ["operators"],
+    exp: nowSec + 900,
+  });
+  const idTokenJwt = makeJwt({
+    sub: "22222222-2222-4222-8222-222222222222",
+    token_use: "id",
+    "cognito:groups": ["operators"],
+    exp: nowSec + 900,
+  });
+  const expiredJwt = makeJwt({
+    sub: "22222222-2222-4222-8222-222222222222",
+    token_use: "access",
+    "cognito:groups": ["readers"],
+    exp: nowSec - 10,
+  });
+
+  const readerSession = buildAuthSessionFromAccessToken(readerJwt, "pkce");
+  assert.equal(readerSession.role, "reader");
+  assert.equal(readerSession.username, "auditor");
+
+  const operatorClaims = decodeAccessTokenClaims(operatorJwt);
+  assert.equal(operatorClaims.role, "operator");
+
+  assert.throws(() => decodeAccessTokenClaims(idTokenJwt), /ID tokens cannot access/i);
+  assert.throws(() => decodeAccessTokenClaims(expiredJwt), /expired/i);
+
+  const resolved = resolveCognitoUrls("https://frostwatch-demo.auth.ap-southeast-2.amazoncognito.com");
+  assert.equal(
+    resolved.loginUrl,
+    "https://frostwatch-demo.auth.ap-southeast-2.amazoncognito.com/oauth2/authorize"
+  );
+  assert.equal(
+    resolved.tokenUrl,
+    "https://frostwatch-demo.auth.ap-southeast-2.amazoncognito.com/oauth2/token"
+  );
+
+  const authorizeUrl = await buildCognitoAuthorizeUrl({
+    cognito: {
+      loginUrl: resolved.loginUrl,
+      tokenUrl: resolved.tokenUrl,
+      clientId: "client-123",
+      redirectUri: "http://localhost:5174/",
+    },
+    verifier: "verifier-example-0123456789abcdef0123456789",
+    state: "state-xyz",
+  });
+  const parsedUrl = new URL(authorizeUrl);
+  assert.equal(parsedUrl.searchParams.get("response_type"), "code");
+  assert.equal(parsedUrl.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(parsedUrl.searchParams.get("scope"), "openid aws.cognito.signin.user.admin");
+  assert.equal(parsedUrl.searchParams.get("state"), "state-xyz");
+  assert.ok(MIN_POLL_INTERVAL_MS >= 30000);
+});
+
+test("operator API client forwards access token, parses live_apply_enabled, preserves null telemetry, and never fakes responses", async () => {
   await assert.rejects(
     () =>
       submitOperatorDecision({
@@ -131,7 +214,7 @@ test("authenticated operator API helpers enforce bearer token and never fake res
         decision: "approve",
         bearerToken: "",
       }),
-    /bearer token/i
+    /access token is required/i
   );
 
   await assert.rejects(
@@ -142,36 +225,71 @@ test("authenticated operator API helpers enforce bearer token and never fake res
         paused: true,
         bearerToken: "",
       }),
-    /bearer token/i
+    /access token is required/i
   );
 
+  const nowSec = Math.floor(Date.now() / 1000);
+  const accessToken = makeJwt({
+    sub: "22222222-2222-4222-8222-222222222222",
+    token_use: "access",
+    "cognito:groups": ["operators"],
+    exp: nowSec + 900,
+  });
+
   const origFetch = globalThis.fetch;
-  let capturedInit: RequestInit | undefined;
-  let capturedUrl = "";
+  const seenAuthHeaders: string[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    capturedUrl = String(input);
-    capturedInit = init;
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    if (headers.Authorization) seenAuthHeaders.push(headers.Authorization);
+
+    if (url.endsWith("/health")) {
+      return new Response(JSON.stringify({ ok: true, paused: false, live_apply_enabled: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.endsWith("/workloads/frosty-finds/metrics")) {
+      return new Response(JSON.stringify({ telemetry: null, workload: null, paused: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.endsWith("/incidents")) {
+      return new Response(JSON.stringify({ incidents: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     return new Response(
-      JSON.stringify({ error: "approval_digest_mismatch", message: "Digest mismatch" }),
+      JSON.stringify({ error: "live_apply_disabled", message: "live apply disabled" }),
       { status: 409, headers: { "Content-Type": "application/json" } }
     );
   }) as typeof fetch;
 
   try {
+    const snap = await fetchLiveOperatorSnapshot({
+      baseUrl: "https://api.example.invalid/operator/",
+      workloadId: "frosty-finds",
+      bearerToken: accessToken,
+    });
+    assert.equal(snap.liveApplyEnabled, false);
+    assert.equal(snap.paused, false);
+    assert.equal(snap.telemetry, null);
+    assert.equal(snap.evaluations.length, 0);
+    assert.equal(seenAuthHeaders[0], `Bearer ${accessToken}`);
+
     await assert.rejects(
       () =>
         submitOperatorDecision({
-          baseUrl: "https://api.example.invalid/",
+          baseUrl: "https://api.example.invalid/operator/",
           incidentId: "inc-1",
-          proposalDigest: "deadbeef",
+          proposalDigest: "a".repeat(64),
           decision: "approve",
-          bearerToken: "jwt-token",
+          bearerToken: accessToken,
         }),
-      /Digest mismatch/
+      (err: unknown) => err instanceof OperatorApiError && err.status === 409 && err.isConflict
     );
-    assert.equal(capturedUrl, "https://api.example.invalid/incidents/inc-1/approve");
-    assert.equal(capturedInit?.method, "POST");
-    assert.equal(capturedInit?.body, JSON.stringify({ proposal_digest: "deadbeef" }));
   } finally {
     globalThis.fetch = origFetch;
   }

@@ -1,0 +1,133 @@
+"""Authenticated API Gateway REST proxy for the registered workload."""
+from dataclasses import asdict
+import json
+import os
+import re
+from uuid import UUID
+
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+from frostwatch.response import Response
+from frostwatch.workload import Workload
+from infrastructure.mitigation_targets import AWS_CALLS
+from infrastructure.operator_journal import Conflict, DynamoJournal
+
+
+def respond(status, payload, origin=None):
+    headers = {"Content-Type": "application/json", "Cache-Control": "no-store", "Vary": "Origin"}
+    if origin:
+        headers["Access-Control-Allow-Origin"] = origin
+    return {"statusCode": status, "headers": headers,
+            "body": "" if status == 204 else json.dumps(payload, separators=(",", ":"), allow_nan=False)}
+
+
+def error(status, code, origin, message=None):
+    return respond(status, {"error": code, "message": message or code.replace("_", " ")}, origin)
+
+
+def body_field(event, field, value_type):
+    body = event.get("body")
+    if type(body) is not str or len(body) > 512 or event.get("isBase64Encoded"):
+        raise ValueError("invalid_body")
+    pairs = json.loads(body, object_pairs_hook=lambda entries: entries)
+    if (not isinstance(pairs, list) or len(pairs) != 1 or not isinstance(pairs[0], tuple)
+            or pairs[0][0] != field or type(pairs[0][1]) is not value_type):
+        raise ValueError("invalid_body")
+    return pairs[0][1]
+
+
+def authorized_groups(claims, client_id, issuer):
+    if (claims.get("token_use") != "access" or claims.get("client_id") != client_id
+            or claims.get("iss") != issuer or type(claims.get("sub")) is not str):
+        raise ValueError("invalid_operator_token")
+    UUID(claims["sub"])
+    groups = claims.get("cognito:groups", "")
+    if isinstance(groups, str):
+        groups = re.split(r"[, ]+", groups.strip("[] "))
+    return set(groups)
+
+
+def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_apply):
+    headers = {name.lower(): value for name, value in (event.get("headers") or {}).items()}
+    origin = allowed_origin if headers.get("origin") == allowed_origin else None
+    method = event.get("httpMethod")
+    if method == "OPTIONS":
+        response = respond(204, None, origin)
+        response["headers"].update({"Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+                                    "Access-Control-Allow-Headers": "Authorization,Content-Type",
+                                    "Access-Control-Max-Age": "300"})
+        return response if origin else error(403, "origin_denied", None)
+    claims = (event.get("requestContext") or {}).get("authorizer", {}).get("claims") or {}
+    try:
+        groups = authorized_groups(claims, client_id, issuer)
+    except (TypeError, ValueError):
+        return error(401, "invalid_operator_token", origin)
+    if not groups.intersection({"readers", "operators"}) or (method != "GET" and "operators" not in groups):
+        return error(403, "operator_access_denied", origin)
+
+    resource = event.get("resource")
+    params = event.get("pathParameters") or {}
+    incident_id = params.get("incidentId", "")
+    try:
+        if resource in {"/workloads/{workloadId}/metrics", "/workloads/{workloadId}/pause"}:
+            if params.get("workloadId") != workload.workload_id:
+                return error(404, "unknown_workload", origin)
+        if method == "GET":
+            if resource == "/health":
+                result = {"ok": True, "paused": journal.paused(), "live_apply_enabled": live_apply}
+            elif resource == "/workloads/{workloadId}/metrics":
+                capture = journal.read("telemetry")
+                result = {"telemetry": json.loads(capture["document"]) if capture else None,
+                          "workload": asdict(workload), "paused": journal.paused()}
+            elif resource == "/incidents":
+                result = {"incidents": journal.recent()}
+            elif resource == "/incidents/{incidentId}":
+                result = {"incident": journal.load(str(UUID(incident_id)))["incident"]}
+            else:
+                return error(404, "unknown_route", origin)
+        elif method == "POST" and resource == "/workloads/{workloadId}/pause":
+            paused = body_field(event, "paused", bool)
+            journal.pause(paused, claims["sub"])
+            result = {"paused": paused}
+        elif method == "POST" and resource in {"/incidents/{incidentId}/approve", "/incidents/{incidentId}/reject"}:
+            proposal = body_field(event, "proposal_digest", str)
+            if not re.fullmatch("[0-9a-f]{64}", proposal):
+                return error(400, "invalid_proposal_digest", origin)
+            incident_id = str(UUID(incident_id))
+            approve = resource.endswith("/approve")
+            response = Response(journal, workload, {}, journal.paused)
+            current = response.get(incident_id)
+            if approve and not live_apply:
+                return error(409, "live_apply_disabled", origin)
+            if approve and journal.paused():
+                return error(409, "workload_paused", origin)
+            incident = response.decide(incident_id, proposal, operator=claims["sub"], approve=approve)
+            decision = "approved" if approve else "rejected"
+            if incident["approval"]["status"] != decision:
+                return error(409, "decision_conflict", origin)
+            result = {"incident": incident}
+        else:
+            return error(404, "unknown_route", origin)
+    except KeyError:
+        return error(404, "unknown_incident", origin)
+    except (BotoCoreError, ClientError):
+        return error(503, "journal_unavailable", origin)
+    except Conflict:
+        return error(409, "journal_conflict", origin)
+    except ValueError as exc:
+        if str(exc) == "unknown_response_incident":
+            return error(404, "unknown_incident", origin)
+        if str(exc) == "approval_digest_mismatch":
+            return error(409, "approval_digest_mismatch", origin)
+        return error(400, "invalid_request", origin)
+    return respond(200, result, origin)
+
+
+def handler(event, context):
+    workload = Workload.load()
+    journal = DynamoJournal(boto3.client("dynamodb", config=AWS_CALLS), os.environ["JOURNAL_TABLE"],
+                            workload.workload_id)
+    return handle(event, workload, journal, allowed_origin=os.environ["OPERATOR_ORIGIN"],
+                  client_id=os.environ["OPERATOR_CLIENT_ID"], issuer=os.environ["OPERATOR_ISSUER"],
+                  live_apply=os.environ["LIVE_APPLY"] == "true")

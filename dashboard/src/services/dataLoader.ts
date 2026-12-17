@@ -6,6 +6,27 @@ import type {
   WatcherEvaluationEntry,
   WorkloadConfig,
 } from "../types/frostwatch";
+import { decodeAccessTokenClaims } from "./cognitoAuth.ts";
+
+export const MIN_POLL_INTERVAL_MS = 30000;
+
+export class OperatorApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly isAuthFailure: boolean;
+  readonly isPermissionDenied: boolean;
+  readonly isConflict: boolean;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "OperatorApiError";
+    this.status = status;
+    this.code = code;
+    this.isAuthFailure = status === 401;
+    this.isPermissionDenied = status === 403;
+    this.isConflict = status === 409;
+  }
+}
 
 export interface ImportedBundle {
   evaluations: WatcherEvaluationEntry[];
@@ -161,44 +182,70 @@ function parseLines(rows: unknown[], fileName: string): WatcherEvaluationEntry[]
 export interface LiveApiSnapshot {
   healthOk: boolean;
   paused: boolean | null;
+  liveApplyEnabled: boolean | null;
   telemetry: TelemetryCapture | null;
   evaluations: WatcherEvaluationEntry[];
   workload: WorkloadConfig | null;
   fetchedAt: string;
 }
 
-function buildHeaders(bearerToken?: string, jsonBody = false): Record<string, string> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+function assertValidAccessToken(bearerToken: string): string {
+  const trimmed = bearerToken.trim();
+  if (!trimmed) {
+    throw new OperatorApiError(
+      "Cognito access token is required to call the Operator API.",
+      401,
+      "missing_token"
+    );
+  }
+  if (trimmed.split(".").length === 3) {
+    try {
+      decodeAccessTokenClaims(trimmed);
+    } catch (err) {
+      throw new OperatorApiError(
+        err instanceof Error ? err.message : "Invalid Cognito access token.",
+        401,
+        "invalid_token"
+      );
+    }
+  }
+  return trimmed;
+}
+
+function buildHeaders(bearerToken: string, jsonBody = false): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    Authorization: `Bearer ${assertValidAccessToken(bearerToken)}`,
+  };
   if (jsonBody) {
     headers["Content-Type"] = "application/json";
-  }
-  if (bearerToken?.trim()) {
-    headers["Authorization"] = `Bearer ${bearerToken.trim()}`;
   }
   return headers;
 }
 
-async function readApiError(res: Response, path: string): Promise<Error> {
+async function readApiError(res: Response, path: string): Promise<OperatorApiError> {
   try {
     const body = (await res.json()) as { error?: string; message?: string };
-    return new Error(
-      body.message || body.error || `Operator API ${path} returned HTTP ${res.status}`
-    );
+    const detail = body.message || body.error || `Operator API ${path} returned HTTP ${res.status}`;
+    return new OperatorApiError(detail, res.status, body.error);
   } catch {
-    return new Error(`Operator API ${path} returned HTTP ${res.status}`);
+    return new OperatorApiError(`Operator API ${path} returned HTTP ${res.status}`, res.status);
   }
 }
 
 /**
- * Authenticated read-only polling client matching docs/PROJECT_SPEC.md section 7:
+ * Authenticated read-only polling client matching docs/INCIDENT_CONTRACT.md:
  * GET /health, GET /workloads/{id}/metrics, GET /incidents.
  */
 export async function fetchLiveOperatorSnapshot(params: {
   baseUrl: string;
   workloadId: string;
-  bearerToken?: string;
+  bearerToken: string;
 }): Promise<LiveApiSnapshot> {
   const base = params.baseUrl.replace(/\/+$/, "");
+  if (!base) {
+    throw new Error("Operator API base URL is required.");
+  }
   const headers = buildHeaders(params.bearerToken);
 
   const getJson = async <T>(path: string): Promise<T> => {
@@ -209,9 +256,14 @@ export async function fetchLiveOperatorSnapshot(params: {
     return (await res.json()) as T;
   };
 
-  const health = await getJson<{ ok?: boolean; paused?: boolean }>("/health");
+  const health = await getJson<{
+    ok?: boolean;
+    paused?: boolean;
+    live_apply_enabled?: boolean;
+  }>("/health");
+
   const metrics = await getJson<
-    TelemetryCapture | { telemetry?: TelemetryCapture; workload?: WorkloadConfig; paused?: boolean }
+    TelemetryCapture | { telemetry?: TelemetryCapture | null; workload?: WorkloadConfig; paused?: boolean }
   >(`/workloads/${encodeURIComponent(params.workloadId)}/metrics`);
 
   const incidentsResp = await getJson<
@@ -226,12 +278,13 @@ export async function fetchLiveOperatorSnapshot(params: {
 
   const telemetry = isTelemetryCapture(metrics)
     ? metrics
-    : isTelemetryCapture((metrics as { telemetry?: TelemetryCapture }).telemetry)
-      ? (metrics as { telemetry: TelemetryCapture }).telemetry
+    : isTelemetryCapture((metrics as { telemetry?: TelemetryCapture | null }).telemetry)
+      ? ((metrics as { telemetry: TelemetryCapture }).telemetry)
       : null;
 
   const workload =
     !isTelemetryCapture(metrics) && metrics.workload ? metrics.workload : null;
+
   const pausedVal =
     typeof health.paused === "boolean"
       ? health.paused
@@ -239,13 +292,17 @@ export async function fetchLiveOperatorSnapshot(params: {
         ? metrics.paused
         : null;
 
+  const liveApplyVal =
+    typeof health.live_apply_enabled === "boolean" ? health.live_apply_enabled : null;
+
   return {
     healthOk: Boolean(health.ok ?? true),
     paused: pausedVal,
+    liveApplyEnabled: liveApplyVal,
     telemetry,
     workload,
-    evaluations: rawIncidents.map((inc, idx) => ({
-      record_key: `${inc.incident_id}::live-${idx}`,
+    evaluations: rawIncidents.map((inc) => ({
+      record_key: inc.incident_id,
       decision: "anomaly",
       provenance: "live_api",
       source_label: `Live Operator API (${base})`,
@@ -261,7 +318,7 @@ export async function fetchLiveOperatorSnapshot(params: {
 export async function fetchLiveIncidentDetail(params: {
   baseUrl: string;
   incidentId: string;
-  bearerToken?: string;
+  bearerToken: string;
 }): Promise<IncidentRecord> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/incidents/${encodeURIComponent(params.incidentId)}`;
@@ -277,7 +334,7 @@ export async function fetchLiveIncidentDetail(params: {
 
 /**
  * Submit operator approval or rejection via POST /incidents/{id}/approve or /reject.
- * Only sends { proposal_digest }; server validates identity & derives all target state.
+ * Only sends { proposal_digest }; backend checks operator group, live_apply_enabled, pause, and digest.
  */
 export async function submitOperatorDecision(params: {
   baseUrl: string;
@@ -286,9 +343,6 @@ export async function submitOperatorDecision(params: {
   decision: "approve" | "reject";
   bearerToken: string;
 }): Promise<IncidentRecord | null> {
-  if (!params.bearerToken.trim()) {
-    throw new Error("Authenticated operator bearer token is required to submit decisions.");
-  }
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/incidents/${encodeURIComponent(params.incidentId)}/${params.decision}`;
   const res = await fetch(`${base}${path}`, {
@@ -318,9 +372,6 @@ export async function toggleWorkloadPause(params: {
   paused: boolean;
   bearerToken: string;
 }): Promise<{ paused: boolean }> {
-  if (!params.bearerToken.trim()) {
-    throw new Error("Authenticated operator bearer token is required to change pause state.");
-  }
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/workloads/${encodeURIComponent(params.workloadId)}/pause`;
   const res = await fetch(`${base}${path}`, {

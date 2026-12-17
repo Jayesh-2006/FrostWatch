@@ -1,6 +1,6 @@
 # Frostwatch Operator Dashboard
 
-Independent security and reliability operations console for **Frostwatch** (`ap-southeast-2`, workload `frosty-finds`), built with React, TypeScript, Tailwind CSS, and Recharts against [docs/INCIDENT_CONTRACT.md](../docs/INCIDENT_CONTRACT.md), [docs/PROJECT_SPEC.md](../docs/PROJECT_SPEC.md), and [docs/STATUS.md](../docs/STATUS.md).
+Independent security and reliability operations console for **Frostwatch** (`ap-southeast-2`, workload `frosty-finds`), built with React, TypeScript, Tailwind CSS, and Recharts against [docs/INCIDENT_CONTRACT.md](../docs/INCIDENT_CONTRACT.md) and [docs/OPERATOR_RUNBOOK.md](../docs/OPERATOR_RUNBOOK.md).
 
 ---
 
@@ -22,16 +22,17 @@ dashboard/
     index.css
     main.tsx
     types/
-      frostwatch.ts              # P1.4–P1.11 contract schemas (sandbox, policy, approval, execution, verification, rollback, audit, report)
+      frostwatch.ts              # Shared incident, sandbox, Cedar policy, approval, execution, audit, report & auth contracts
     fixtures/
       workload.json              # Verbatim copy of config/workload.example.json
       foundationTelemetry.json   # Verbatim 12m AWS capture (.local/foundation-live-telemetry.json)
       demoTelemetry.json         # Verbatim 2m demo AWS capture (.local/demo-live-telemetry.json)
-      refinementMicro.json       # Verbatim P1.8 eval + sandbox output (.local/refinement-micro.jsonl)
-      responseLifecycleReplay.json # Isolated P1.9–P1.11 mock target replay generated via frostwatch.response.Response
-      evaluationComparison.json  # Verbatim P1.6/P1.7 baseline (.local/intelligence-evidence-comparison.jsonl)
+      refinementMicro.json       # Saved evaluation + sandbox output (.local/refinement-micro.jsonl)
+      responseLifecycleReplay.json # Isolated response lifecycle replay generated offline via frostwatch.response.Response
+      evaluationComparison.json  # Saved baseline analyst evaluation (.local/intelligence-evidence-comparison.jsonl)
       savedFixtures.ts
     services/
+      cognitoAuth.ts             # Cognito Hosted UI S256 PKCE OAuth2 client, JWT access-token decoder & session helpers
       dataLoader.ts              # JSON/JSONL capture importer & authenticated Operator API client
     utils/
       formatters.ts
@@ -50,14 +51,18 @@ dashboard/
 
 ## 2. Build & Run Instructions
 
-### Local Development
+### Local Development (Port 5174)
 
 ```powershell
 cd dashboard
 npm ci
 npm run dev
-# Opens on http://localhost:5174 (distinct port from demo_store storefront on 5173)
+# Serves at http://localhost:5174/ (distinct from demo_store storefront on port 5173)
 ```
+
+To pre-populate the Operator API endpoint and Cognito Hosted UI configuration locally without modifying source files, set `VITE_*` variables in process environment or an uncommitted `.env.local` (never commit secrets or tokens). See [`.env.example`](.env.example).
+
+The current AWS deployment supports this local origin and callback. See the [operator runbook](../docs/OPERATOR_RUNBOOK.md#connect-the-dashboard) for the exact stack-output setup. Vite requires port 5174 so Cognito and API Gateway see the registered origin.
 
 ### Unit Tests & Production Build
 
@@ -69,65 +74,105 @@ npm run build  # tsc -b && vite build -> dashboard/dist/
 
 ---
 
-## 3. Data Provenance & Datasets
+## 3. Data Provenance & Offline Modes
 
-Every panel and badge distinguishes saved/mocked fixtures from live AWS API results:
+Every header badge and panel separates saved/mocked datasets from Live Operator API responses:
 
-1. **Saved P1.8 Evaluation + Sandbox (`P1.8 Eval + Sandbox (10)` — Default)**
-   - Verbatim `.local/refinement-micro.jsonl` across `existing` (seed 7) and `held_out` (seed 81391) suites (`flash`, `flood`, `scrape`, `slow`, `mixed`), paired with `.local/foundation-live-telemetry.json` / `.local/demo-live-telemetry.json`.
-   - Displays `sandbox_results[]` counterfactual predictions (suspicious reduction, scoped legitimate collateral vs 3% gate, cache read avoidance, and isolated cache probes).
+1. **Saved Sandbox Eval (`Saved Sandbox Eval (10)` — Default)**
+   - Evaluation traces across `existing` (seed 7) and `held_out` (seed 81391) suites (`flash`, `flood`, `scrape`, `slow`, `mixed`), paired with captured AWS CloudWatch/WAF telemetry.
+   - Displays `sandbox_results[]` counterfactual predictions (suspicious reduction, scoped legitimate collateral vs 3% threshold, avoidable live dependency reads, and isolated cache probes).
    - Labeled `SAVED FIXTURES (OFFLINE EVAL + CAPTURED AWS)`.
-2. **Isolated P1.9–P1.11 Mock Lifecycle Replay (`P1.9–P1.11 Mock Lifecycle (6)`)**
-   - Generated offline from `frostwatch.response.Response` + `RegionalRateLimit` / `CachedReads` with mocked `Waf` and `Table` adapters (`0` AWS calls).
-   - Demonstrates `PENDING_APPROVAL`, `EXPIRED`, `REJECTED` (Cedar `Forbid`), `RESOLVED` (before/after `Measurements` recovery), `ROLLED_BACK` (shopper regression), and `NEEDS_REVIEW` (config version drift during restore).
-   - Unmistakably badged **`ISOLATED MOCK HARNESS REPLAY (NOT LIVE AWS)`** with a banner warning operators it is not live AWS execution.
-3. **P1.6/P1.7 Baseline (`P1.6/P1.7 Baseline (6)`)**
-   - Preserves `.local/intelligence-evidence-comparison.jsonl` (`normal`, `flash`, `slow`, `flood`, `scrape`, `mixed`).
-4. **Import Local JSON / JSONL (`Import JSON / JSONL`)**
-   - Parses `scripts.investigate` `.jsonl`/`.json` or `scripts.telemetry` `.json` files in browser (`IMPORTED LOCAL ARTIFACT`).
+2. **Mock Lifecycle Replay (`Mock Lifecycle Replay (6)`)**
+   - Generated offline from `frostwatch.response.Response` against mocked WAFv2 and DynamoDB config adapters (`0` AWS calls).
+   - Demonstrates `PENDING_APPROVAL`, `EXPIRED`, `REJECTED`, `RESOLVED` (before/after measurements), `ROLLED_BACK`, and `NEEDS_REVIEW` escalation.
+   - Clearly badged **`ISOLATED MOCK HARNESS REPLAY (NOT LIVE AWS)`**.
+3. **Saved Baseline Eval (`Saved Baseline Eval (6)`)**
+   - Analyst baseline comparison across `normal`, `flash`, `slow`, `flood`, `scrape`, and `mixed`.
+4. **Import JSON / JSONL**
+   - Loads local evaluation `.jsonl`/`.json` or telemetry `.json` artifacts in browser (`IMPORTED LOCAL ARTIFACT`).
 
 ---
 
-## 4. Authenticated Operator API Integration Contract (P1.12–P1.14)
+## 4. Cognito Authentication & Live Operator API Integration
 
-When connected via `Connect Live API` (or `VITE_OPERATOR_API_BASE_URL` + Cognito Bearer JWT held in memory only), the dashboard uses the exact contract in [docs/PROJECT_SPEC.md](../docs/PROJECT_SPEC.md) section 7 and [docs/INCIDENT_CONTRACT.md](../docs/INCIDENT_CONTRACT.md):
+### Authentication Flow
 
-| Endpoint | Method | Purpose | Request / Auth Notes |
+- **Cognito Authorization Code + S256 PKCE**:
+  - Redirects to Cognito `OperatorLoginUrl` (`/oauth2/authorize`) with `response_type=code`, `scope=openid aws.cognito.signin.user.admin`, `code_challenge_method=S256`, random `code_challenge`, and `state`.
+  - Exchanges the returned authorization `code` at `OperatorTokenUrl` (`/oauth2/token`).
+  - Only transient PKCE verifier/state is written to `sessionStorage` during the OAuth redirect and removed immediately after exchange.
+- **Access Token Enforcement (`token_use=access`)**:
+  - Sends Cognito **access tokens** (`Authorization: Bearer <access_token>`) on all Operator API calls.
+  - Decodes JWT claims in memory and immediately rejects ID tokens (`token_use=id`) or expired JWTs before requests are sent.
+  - Tokens are held strictly in React state (in memory only) and cleared automatically on expiration, `HTTP 401`, or **Sign Out** (with best-effort `POST /oauth2/revoke` for any in-memory refresh token).
+- **Polling Guardrails**:
+  - Minimum polling interval is **30 seconds** (`30s`, `60s`, or `120s`).
+  - Recurring polling stops immediately on `HTTP 401` (session expiration), `HTTP 403` on reads, **Sign Out**, or when `document.hidden` is true.
+  - Empty live telemetry (`telemetry: null`) and empty live incident lists (`incidents: []`) render truthfully without falling back to stale fixture values.
+
+### Operator API Endpoints & Permission Matrix
+
+| Endpoint | Method | Role Required | Dashboard Behavior |
 |---|---|---|---|
-| `/health` | `GET` | API health & pause status | Returns `{ ok: boolean, paused?: boolean }`. |
-| `/workloads/{id}/metrics` | `GET` | Telemetry window & workload metadata | Returns `TelemetryCapture` (or `{ telemetry, workload, paused }`). |
-| `/incidents` | `GET` | Active & historical incidents | Returns `IncidentRecord[]` or `{ incidents: IncidentRecord[] }`. |
-| `/incidents/{id}` | `GET` | Full incident projection (`Response.get`) | Returns `IncidentRecord` (or `{ incident }`). |
-| `/incidents/{id}/approve` | `POST` | Approve exact mitigation | Bearer JWT required. Body: `{ "proposal_digest": "<sha256>" }`. |
-| `/incidents/{id}/reject` | `POST` | Reject proposed mitigation | Bearer JWT required. Body: `{ "proposal_digest": "<sha256>" }`. |
-| `/workloads/{id}/pause` | `POST` | Toggle agent kill switch | Bearer JWT required. Body: `{ "paused": boolean }`. |
-
-- **CORS & Auth Requirements for Codex (P1.12–P1.14)**:
-  - Operator API must allow the dashboard origin in `Access-Control-Allow-Origin` and allow headers `Authorization, Content-Type`.
-  - Dashboard never simulates execution, approval, or recovery in live mode; errors from `/approve`, `/reject`, or `/pause` render verbatim.
-  - Approval buttons are only enabled when `provenance === "live_api"`, a Bearer token is supplied, `incident.state === "PENDING_APPROVAL"`, `approval.status === "pending"`, and `Date.now() < approval.expires_at`.
+| `/health` | `GET` | `readers` or `operators` | Reads `{ ok, paused, live_apply_enabled }` and prominently displays backend `live_apply_enabled` state. |
+| `/workloads/{id}/metrics` | `GET` | `readers` or `operators` | Reads `{ telemetry, workload, paused }`; supports `telemetry: null` before first capture. |
+| `/incidents` | `GET` | `readers` or `operators` | Lists up to 20 recent live incidents. |
+| `/incidents/{id}` | `GET` | `readers` or `operators` | Loads detailed projection on selection; surfaces `401`/`403`/`404`/`503` errors honestly. |
+| `/incidents/{id}/approve` | `POST` | `operators` only | Sends `{ proposal_digest }`. Disabled unless role is `operators`, `live_apply_enabled === true`, `paused !== true`, state is `PENDING_APPROVAL`, and approval window has not expired. |
+| `/incidents/{id}/reject` | `POST` | `operators` only | Sends `{ proposal_digest }`. Enabled for `operators` on unexpired `PENDING_APPROVAL` incidents even when `live_apply_enabled === false`. |
+| `/workloads/{id}/pause` | `POST` | `operators` only | Sends `{ paused }`. Disabled for `readers` with explanatory UI hint. |
 
 ---
 
-## 5. Verification Results & Remaining Requirements
+## 5. Deployment Preparation (AWS Amplify Hosting, Cognito & CORS)
 
-### Observed Local Verification (2026-12-17)
+The dashboard produces a static SPA bundle under `dashboard/dist/` (`npm ci && npm run build`) suitable for **AWS Amplify Hosting** without exposing credentials or tokens.
 
-1. **Unit & Contract Tests (`npm test` -> `node --experimental-strip-types tests/dataLoader.test.ts`)**:
-   - **5/5 tests passed** in 87.17 ms:
-     - Verifies all 10 P1.8 `refinementMicro.json` rows (`existing` + `held_out` suites, `sandbox_results` rate replay estimates & isolated cache probes).
-     - Verifies all 6 P1.9–P1.11 `responseLifecycleReplay.json` lifecycle states (`PENDING_APPROVAL`, `EXPIRED`, `REJECTED`, `RESOLVED`, `ROLLED_BACK`, `NEEDS_REVIEW`), `before_after` measurements, `rollback`, `audit_events`, and `incident_report`, plus `Whiteout` snow-level escalation on `NEEDS_REVIEW`.
-     - Verifies `parseImportedText` telemetry JSON import and malformed/unknown JSON error handling.
-     - Verifies `submitOperatorDecision` and `toggleWorkloadPause` require an authenticated bearer token, send `{ proposal_digest }` / `{ paused }` to the exact contract routes, and propagate API errors without faking success.
-     - Verifies null-safe formatting, delta math, and approval window countdown expiry.
-2. **TypeScript & Vite Production Build (`npm run build` -> `tsc -b && vite build`)**:
-   - Passed with zero TypeScript/build errors (`2008 modules transformed`, built in `17.63s`):
-     - `dist/index.html` (`0.84 kB`)
-     - `dist/assets/index-DaN0swOy.css` (`27.25 kB`)
-     - `dist/assets/index-9Mb1lGYU.js` (`840.86 kB`)
-3. **Preview Bundle HTTP Probe**:
-   - Served `dist/` via `vite preview` on `127.0.0.1:4174` and verified `200 OK` on `index.html`, `dist/assets/index-9Mb1lGYU.js`, and `dist/assets/index-DaN0swOy.css`.
-4. **Remaining Requirements & Known Limitations**:
-   - **Interactive browser verification pending.** Chrome DevTools remote debugging was unavailable for the recorded check.
-   - **P1.12–P1.14 Operator API Integration Pending**: Live API polling, Cognito JWT sign-in, `/approve`, `/reject`, and `/pause` await Codex's P1.12–P1.14 Operator API deployment and CORS configuration.
+### AWS Amplify Hosting Configuration
 
+- **Monorepo App Root**: `dashboard`
+- **Build specification (`amplify.yml`)**:
+  ```yaml
+  version: 1
+  applications:
+    - appRoot: dashboard
+      frontend:
+        phases:
+          preBuild:
+            commands:
+              - npm ci
+          build:
+            commands:
+              - npm run build
+        artifacts:
+          baseDirectory: dist
+          files:
+            - '**/*'
+        cache:
+          paths:
+            - node_modules/**/*
+  ```
+- **Amplify Build Environment Variables (all public/non-secret `VITE_*` settings)**:
+  - `VITE_OPERATOR_API_BASE_URL` — Deployed `OperatorApiUrl` (e.g. `https://7ys8ea14gc.execute-api.ap-southeast-2.amazonaws.com/operator/`)
+  - `VITE_WORKLOAD_ID` — `frosty-finds`
+  - `VITE_COGNITO_LOGIN_URL` — Stack output `OperatorLoginUrl` (`https://<domain>.auth.ap-southeast-2.amazoncognito.com/oauth2/authorize`)
+  - `VITE_COGNITO_TOKEN_URL` — Stack output `OperatorTokenUrl` (`https://<domain>.auth.ap-southeast-2.amazoncognito.com/oauth2/token`)
+  - `VITE_COGNITO_CLIENT_ID` — Stack output `OperatorClientId`
+  - `VITE_COGNITO_REDIRECT_URI` — Exact hosted callback URL, e.g. `https://<branch>.<app-id>.amplifyapp.com/`
+- **Never** add passwords, client secrets, AWS credentials, or bearer tokens to `VITE_*` variables.
+
+### Cognito Callback & Sign-Out URL Requirements
+
+- **Callback URL (`OperatorCallbackUrl`)**: Cognito OAuth App Client requires the exact origin + trailing slash (`https://<branch>.<app-id>.amplifyapp.com/` for Amplify Hosting, or `http://localhost:5174/` for local verification).
+- **Important backend template constraint**: `infrastructure/operator_stack.py` currently accepts a single `OperatorCallbackUrl` string parameter (`callback_urls=[callback.value_as_string]`) and does not declare `logout_urls`.
+  - Setting `--operator-callback https://<branch>.<app-id>.amplifyapp.com/` for production replaces `http://localhost:5174/` unless Codex updates `OperatorStack` to accept an allowed callback URL list.
+  - Because `logout_urls` is omitted on the Cognito client, client-side **Sign Out** clears all in-memory tokens immediately and performs a best-effort `POST /oauth2/revoke` for any refresh token rather than redirecting to `/logout?logout_uri=...`.
+  - The Cognito hosted sign-in cookie can still be active after local sign-out. Close the private browser session between operator identities during a demonstration.
+
+### Backend CORS Changes Required for Hosting
+
+- **Exact Origin Match (`OperatorOrigin`)**: `infrastructure/operator_stack.py` and `infrastructure/operator_api.py` currently configure Gateway responses and Lambda `OPTIONS` / `Access-Control-Allow-Origin` against a single exact string parameter `OperatorOrigin` (default `http://localhost:5174`, no trailing slash).
+- To host the dashboard on Amplify Hosting, Codex must either:
+  1. Deploy the stack update with `--operator-origin https://<branch>.<app-id>.amplifyapp.com` and `--operator-callback https://<branch>.<app-id>.amplifyapp.com/`, **or**
+  2. Extend `infrastructure/operator_api.py` and API Gateway response configuration if both `http://localhost:5174` and the Amplify origin need simultaneous access.
+- Required CORS headers already emitted for the allowed origin: `Access-Control-Allow-Methods: GET,POST,OPTIONS` and `Access-Control-Allow-Headers: Authorization,Content-Type`.

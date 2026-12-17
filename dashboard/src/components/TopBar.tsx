@@ -1,19 +1,26 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Database,
   FileUp,
+  Lock,
+  LogOut,
   PauseCircle,
   PlayCircle,
   Radio,
   RefreshCw,
   Shield,
+  UserCheck,
 } from "lucide-react";
-import type { DataProvenance } from "../types/frostwatch";
-import { formatUtcTime } from "../utils/formatters";
+import type {
+  AuthSession,
+  DataProvenance,
+  OperatorPermissionRole,
+} from "../types/frostwatch";
+import { formatRemainingUntil, formatUtcTime } from "../utils/formatters";
 
 export type TelemetryPreset = "foundation" | "demo";
-export type FixtureDataset = "p18_refinement" | "mock_lifecycle" | "p16_baseline";
+export type FixtureDataset = "sandbox_eval" | "mock_lifecycle" | "baseline_eval";
 
 interface TopBarProps {
   workloadId: string;
@@ -24,7 +31,10 @@ interface TopBarProps {
   sourceLabel: string;
   lastUpdatedAt: string | null;
   liveApiConnected: boolean;
-  liveHasToken: boolean;
+  sessionExpired: boolean;
+  authSession: AuthSession | null;
+  operatorRole: OperatorPermissionRole | null;
+  liveApplyEnabled: boolean | null;
   livePolling: boolean;
   pauseBusy: boolean;
   paused: boolean | null;
@@ -34,6 +44,7 @@ interface TopBarProps {
   onOpenLiveApi: () => void;
   onRefreshLive: () => void;
   onTogglePause: () => void;
+  onLogout: () => void;
   onResetFixtures: () => void;
 }
 
@@ -77,7 +88,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   sourceLabel,
   lastUpdatedAt,
   liveApiConnected,
-  liveHasToken,
+  sessionExpired,
+  authSession,
+  operatorRole,
+  liveApplyEnabled,
   livePolling,
   pauseBusy,
   paused,
@@ -87,10 +101,27 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenLiveApi,
   onRefreshLive,
   onTogglePause,
+  onLogout,
   onResetFixtures,
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const expiresAtMs = authSession?.expiresAtMs ?? null;
+
+  useEffect(() => {
+    if (!expiresAtMs) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, [expiresAtMs]);
+
   const badge = PROVENANCE_BADGE[provenance];
+  const isOperator = operatorRole === "operator";
+  const canTogglePause = liveApiConnected && !sessionExpired && isOperator && !pauseBusy;
+
+  const sessionExpiry = expiresAtMs
+    ? formatRemainingUntil(new Date(expiresAtMs).toISOString(), nowMs)
+    : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950 text-slate-100">
@@ -106,7 +137,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   Frostwatch Operations
                 </h1>
                 <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  P1.0–P1.11 Contract
+                  Incident Contract v1
                 </span>
               </div>
               <p className="font-mono text-[11px] text-slate-400">
@@ -122,25 +153,43 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
             {badge.text}
           </span>
+
+          {(liveApiConnected || sessionExpired) && liveApplyEnabled !== null && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold tracking-wide ${
+                liveApplyEnabled
+                  ? "border-rose-400/50 bg-rose-950/70 text-rose-200"
+                  : "border-slate-600 bg-slate-900 text-slate-200"
+              }`}
+              title={
+                liveApplyEnabled
+                  ? "Live Apply Gate ENABLED on backend: operator approvals execute asynchronously"
+                  : "Live Apply Gate DISABLED on backend: POST /approve returns 409 live_apply_disabled"
+              }
+            >
+              <Lock className="h-3 w-3" />
+              {liveApplyEnabled ? "LIVE APPLY: ENABLED" : "LIVE APPLY: DISABLED"}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!liveApiConnected && (
+          {!liveApiConnected && !sessionExpired && (
             <>
               <select
                 value={provenance === "imported_file" ? "imported" : dataset}
                 onChange={(e) => {
                   const val = e.target.value;
-                  if (val === "p18_refinement" || val === "mock_lifecycle" || val === "p16_baseline") {
+                  if (val === "sandbox_eval" || val === "mock_lifecycle" || val === "baseline_eval") {
                     onSelectDataset(val);
                   }
                 }}
                 aria-label="Select incident fixture dataset"
                 className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:border-slate-500 focus:outline-none"
               >
-                <option value="p18_refinement">P1.8 Eval + Sandbox (10)</option>
-                <option value="mock_lifecycle">P1.9–P1.11 Mock Lifecycle (6)</option>
-                <option value="p16_baseline">P1.6/P1.7 Baseline (6)</option>
+                <option value="sandbox_eval">Saved Sandbox Eval (10)</option>
+                <option value="mock_lifecycle">Mock Lifecycle Replay (6)</option>
+                <option value="baseline_eval">Saved Baseline Eval (6)</option>
                 {provenance === "imported_file" && (
                   <option value="imported">Imported File</option>
                 )}
@@ -210,36 +259,45 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onOpenLiveApi}
             className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-              liveApiConnected
-                ? "border-emerald-500/50 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/60"
-                : "border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500 hover:bg-slate-800"
+              sessionExpired
+                ? "border-red-400/60 bg-red-950/70 text-red-200 hover:bg-red-900/70"
+                : liveApiConnected
+                  ? "border-emerald-500/50 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/60"
+                  : "border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500 hover:bg-slate-800"
             }`}
           >
             <Radio className="h-3.5 w-3.5" />
-            {liveApiConnected ? "Live API Connected" : "Connect Live API"}
+            {sessionExpired
+              ? "Session Expired — Re-authenticate"
+              : liveApiConnected
+                ? "Live API Connected"
+                : "Sign In / Live API"}
           </button>
 
-          {liveApiConnected && (
+          {liveApiConnected && !sessionExpired && (
             <button
               type="button"
               onClick={onRefreshLive}
               disabled={livePolling}
               className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50"
-              title="Poll operator API now"
+              title="Poll Operator API now"
+              aria-label="Poll Operator API now"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${livePolling ? "animate-spin" : ""}`} />
             </button>
           )}
 
-          {liveApiConnected ? (
+          {liveApiConnected || sessionExpired ? (
             <button
               type="button"
-              disabled={!liveHasToken || pauseBusy}
+              disabled={!canTogglePause}
               onClick={onTogglePause}
               title={
-                liveHasToken
-                  ? "POST /workloads/{id}/pause (kill switch — rollback remains possible)"
-                  : "Bearer token required to toggle pause"
+                sessionExpired
+                  ? "Re-authenticate before changing pause state"
+                  : !isOperator
+                    ? "Operator role required ('readers' group cannot call POST /pause)"
+                    : "POST /workloads/{id}/pause (kill switch — rollback remains possible)"
               }
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 paused
@@ -255,27 +313,55 @@ export const TopBar: React.FC<TopBarProps> = ({
               ) : (
                 <>
                   <PauseCircle className="h-3.5 w-3.5 text-slate-300" />
-                  <span>{pauseBusy ? "Updating..." : "Kill Switch: Active"}</span>
+                  <span>
+                    {pauseBusy
+                      ? "Updating..."
+                      : isOperator
+                        ? "Kill Switch: Active"
+                        : "Kill Switch (Operators Only)"}
+                  </span>
                 </>
               )}
             </button>
           ) : (
             <div
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-400"
-              title="Kill switch requires authenticated P1.12+ Operator API"
+              title="Kill switch requires authenticated Live Operator API"
             >
               <Activity className="h-3.5 w-3.5 text-slate-400" />
               <span>Kill Switch: Live API Only</span>
             </div>
+          )}
+
+          {(authSession || liveApiConnected || sessionExpired) && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-red-400/60 hover:bg-red-950/40 hover:text-red-200"
+              title="Clear in-memory Cognito tokens and return to fixtures"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
           )}
         </div>
       </div>
 
       <div className="border-t border-slate-800/80 bg-slate-900/70 px-4 py-1.5 text-[11px] text-slate-400 sm:px-6">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
-          <span>
-            Active Source: <strong className="font-medium text-slate-200">{sourceLabel}</strong>
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              Active Source: <strong className="font-medium text-slate-200">{sourceLabel}</strong>
+            </span>
+            {authSession && (
+              <span className="inline-flex items-center gap-1.5 font-mono text-slate-300">
+                <UserCheck className="h-3.5 w-3.5 text-teal-400" />
+                {authSession.username || authSession.subject || "cognito-user"} · role=
+                {authSession.role}
+                {sessionExpiry ? ` · token=${sessionExpiry.label}` : ""}
+              </span>
+            )}
+          </div>
           <span className="font-mono">
             {lastUpdatedAt
               ? `Captured / Polled: ${formatUtcTime(lastUpdatedAt)}`

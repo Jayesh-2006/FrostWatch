@@ -1,6 +1,22 @@
 # Frostwatch incident and mitigation contract
 
-Version 1 covers P1.5–P1.11. The investigation CLI emits one JSON object per observation minute. The response worker can augment that incident after a trusted backend selects a candidate. The CLI and worker have no HTTP routes.
+Version 1 is shared by the investigation CLI, response worker, and operator API. The CLI emits one JSON object per observation minute. The response worker augments that incident after the backend selects a candidate.
+
+## Operator HTTP contract
+
+Use the `OperatorApiUrl` stack output as the base URL. Send the Cognito **access token** in `Authorization: Bearer <token>` on every request except CORS preflight. The pool requires admin-created users. Use the `OperatorLoginUrl` authorization-code flow with PKCE and redeem the code at `OperatorTokenUrl` using `OperatorClientId`, the registered callback URL and the original verifier. Keep tokens in memory. `readers` and `operators` can read. Only `operators` can decide or pause. API Gateway verifies the JWT and the service verifies the app client, token use, group and subject. `VITE_OPERATOR_API_BASE_URL` and `VITE_WORKLOAD_ID=frosty-finds` configure the dashboard. `OperatorOrigin` and `OperatorCallbackUrl` configure the exact browser origin and OAuth redirect. Local defaults are `http://localhost:5174` and `http://localhost:5174/`.
+
+| Method and path | Request | Success |
+|---|---|---|
+| `GET /health` | None | `{ok, paused, live_apply_enabled}` |
+| `GET /workloads/{id}/metrics` | None | `{telemetry, workload, paused}`. `telemetry` is the latest persisted capture (`null` until collected). Includes `window`, `summary`, and `minutes`. |
+| `GET /incidents` | None | `{incidents}`. Up to 20 most recent records. |
+| `GET /incidents/{id}` | None | `{incident}` with the lifecycle fields below. |
+| `POST /incidents/{id}/approve` | `{proposal_digest}` with the lowercase 64-character SHA-256 digest | `{incident}` with the recorded decision. Execution proceeds asynchronously only when explicitly enabled. |
+| `POST /incidents/{id}/reject` | Same digest body | `{incident}` with the recorded rejection. |
+| `POST /workloads/{id}/pause` | `{paused: boolean}` | `{paused}`. Pause blocks new applies and allows cleanup. |
+
+Errors use `{error, message}`. Status codes include `400` for malformed input, `401` for missing or invalid token, `403` for insufficient privileges, `404` for unknown IDs, `409` for stale or conflicting state (including disabled live apply), `429` for throttling, and `503` for unavailable storage. Reload on conflict. A repeated identical decision returns the stored state. Approval is bound to the selected digest and authenticated subject. An accepted approval can still end in `REJECTED` or `EXPIRED` on the worker's final checks. `RESOLVED` describes measured benefit while a TTL-bound change is active. `ROLLED_BACK` verifies restoration and the rollback reason distinguishes normal expiry from failure. `NEEDS_REVIEW` holds the workload lock for manual reconciliation. Poll at 30 seconds or slower. An API read never triggers a probe or model invocation.
 
 ## Watcher result
 
@@ -9,7 +25,7 @@ Version 1 covers P1.5–P1.11. The investigation CLI emits one JSON object per o
 | `decision` | `normal`, `insufficient_evidence`, `anomaly`, `duplicate`, or `cooldown`. An anomaly starts investigation. Normal and insufficient evidence skip inference. |
 | `incident` | Present for `anomaly` and `duplicate`. A duplicate returns the stored incident for the same workload and observation minute. |
 
-The baseline is the preceding five complete UTC minutes, using the median of each metric. The Watcher requires at least ten app events per baseline minute and rejects explicitly truncated sources. A SQLite database enforces exact-window deduplication and a five-minute workload cooldown for the local scheduled runner.
+The baseline is the preceding five complete UTC minutes, using the median of each metric. The Watcher requires at least ten app events per baseline minute and rejects explicitly truncated sources. The local runner uses SQLite for deduplication and cooldown. The deployed Watcher conditionally claims a DynamoDB window before inference, enforces the five-minute workload cooldown, and reserves at most six investigated anomalies per UTC day for Nova Micro.
 
 ## Incident
 
@@ -63,7 +79,7 @@ Rate replay approximates one-minute WAF limits. Its legitimate proxy uses succes
 
 Rate estimates may also include `scoped_legitimate_proxy_n` and `scoped_legitimate_proxy_disruption_fraction`. The latter is null when there are no legitimate proxies in the candidate's route group. The safety screen uses the scoped denominator so unaffected shoppers elsewhere do not dilute estimated disruption.
 
-Cache impact counts potentially avoided live reads in the sample. It does not forecast end-to-end latency. The live CLI does not supply a cache probe. A production integration must inject recent read-only probe metadata bound to the registered workload and fallback capability. Local probe data is insufficient for a deployed cache candidate.
+Cache impact counts potentially avoided live reads in the sample. The scheduled Watcher invokes the registered IAM-only, read-only cache probe for deployed cache candidates. The probe exercises the actual cached-read code with a durable snapshot and an ephemeral config. The CLI's isolated cache evidence cannot clear deployed Cedar policy.
 
 ## Policy and response lifecycle
 
@@ -89,8 +105,8 @@ Measurement windows are complete UTC minutes with `start`, `end`, `collected_at`
 ### Backend handoff
 
 - The trusted backend selects an action from its stored incident and calls `Response.prepare` with the observed pre-change minute. Use the resulting projection or `Response.get` for incident reads. Keep private journal records and snapshots server-side.
-- A future authenticated operator boundary calls `Response.decide` using the stored incident ID, submitted digest, and authenticated operator identity. Treat digest and incident ID as the external decision inputs. The endpoint must derive all parameters, policy data, target bindings, and evidence from trusted server-side records.
-- The worker calls `apply` once approved and drives `tick` for every active record, including resolved records until TTL cleanup. Use `Response.measurement_inputs` for the post-apply collector's persisted scope, target binding, owned rule, and cache age limit. Supply probe outcomes from the same target and window. `rollback` reconciles a previously approved owned change even when applies are paused. Before enabling live writes, provide durable cleanup scheduling and the registered cache probe.
+- The authenticated operator boundary calls `Response.decide` with the stored incident ID, submitted digest, and Cognito subject. The journal persists the decision before the responder releases its Step Functions task token. Task tokens stay in private journal records.
+- The worker calls `apply` after an approved callback and uses `Response.measurement_inputs` to bind the collector and canary counts to the same post-apply minute. The cleanup schedule reconciles active mutations and expirations, including measured successes whose TTL elapses. Pause keeps cleanup eligible. DynamoDB revisions and the active-workload pointer protect against duplicate state transitions. Only the responder has workload mutation permissions.
 - Continue rendering absent response fields as unavailable. Render sandbox estimates, execution acknowledgment, measured recovery, and confirmed restoration as distinct signals.
 
 ## Run locally
@@ -103,7 +119,7 @@ python -m scripts.investigate evaluate --model lite --probe-local-cache
 python -m scripts.investigate evaluate-refinement --model micro --probe-local-cache
 ```
 
-The optional `live --watch` mode schedules the same check once per complete minute against existing CloudWatch evidence, with a two-minute ingestion lag by default. It uses the existing owned-stack bindings. Bedrock is opt-in with `--bedrock`. Use a separate `--db` for historical captures and for live watching. The deployed AWS stack does not schedule this runner.
+The optional `live --watch` CLI mode uses existing CloudWatch evidence and a two-minute ingestion lag by default. Bedrock is opt-in with `--bedrock`. Use a separate `--db` for historical captures and for live watching. The deployed EventBridge schedule uses its own bounded Watcher and DynamoDB journal.
 
 `--model micro` and `--model lite` select the in-Region model and imply Bedrock. `--bedrock` uses the measured default, Micro. `compare-models` explicitly runs the two-model, five-fixture comparison.
 

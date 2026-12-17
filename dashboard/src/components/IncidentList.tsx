@@ -8,7 +8,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import type { WatcherEvaluationEntry } from "../types/frostwatch";
+import type { DataProvenance, WatcherEvaluationEntry } from "../types/frostwatch";
 import {
   formatPercent,
   formatUtcMinute,
@@ -20,6 +20,7 @@ import {
 interface IncidentListProps {
   entries: WatcherEvaluationEntry[];
   selectedKey: string;
+  provenance?: DataProvenance;
   onSelect: (key: string) => void;
 }
 
@@ -46,6 +47,7 @@ const CLOSED_STATES = new Set([
 export const IncidentList: React.FC<IncidentListProps> = ({
   entries,
   selectedKey,
+  provenance,
   onSelect,
 }) => {
   const [filter, setFilter] = useState<QueueFilter>("all");
@@ -153,7 +155,9 @@ export const IncidentList: React.FC<IncidentListProps> = ({
       <div className="divide-y divide-slate-100 overflow-y-auto lg:max-h-[1150px]">
         {filtered.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
-            No matching incidents or Watcher evaluations.
+            {provenance === "live_api" && entries.length === 0
+              ? "No live incidents returned by GET /incidents yet. Recent Watcher checks were normal, insufficient_evidence, or within cooldown."
+              : "No matching incidents or Watcher evaluations."}
           </div>
         ) : (
           filtered.map((entry) => {

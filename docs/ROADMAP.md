@@ -1,5 +1,11 @@
 # Phase 1 roadmap — Frostwatch
 
+## Closing state
+
+Implementation and the focused integration audit are complete. The storefront and operator backend remain deployed in Sydney with live apply disabled. The operator dashboard runs locally with Cognito and the deployed API. Live telemetry, the read-only API, and scheduled worker activity were verified. The positive decision, recovery and rollback paths were demonstrated in isolation. Live incident detail on a stored incident, successful operator writes, real enforcement and measured live recovery remain outside the verified results. See the [closure report](CLOSURE_REPORT.md) and [status record](STATUS.md).
+
+The original milestone targets below remain as planning history. The project owner will review the architecture and feature set before any further work.
+
 Batch IDs are logical milestones, not approval boundaries. User can select any contiguous range in one Codex session. Execute continuously; status updates are documentation, not a reason to stop. Tiny smoke checks during builds; consolidated live evaluation P1.14. If a prerequisite is blocked, record it, complete safe independent work, stop only for required authorization or irreducible dependency. No account upgrades, broad privileges or false success.
 
 | ID | Owner / implementation | Deliverable / minimal evidence |
@@ -32,6 +38,12 @@ Antigravity can start in parallel immediately from DEMO_APP_CONTRACT; Codex need
 
 ## P1.14 integration matrix
 Normal => no spurious enforcement; flood => scoped WAF mitigation observed; scraping => scoped mitigation; slow dependency => latency signals and safe cached read; flash sale => observe, no automatic restriction; mixed => preserve controlled genuine traffic while restricting abusive requests; unknown/unsafe/rejected => no enforcement; expired/double approval => no repeated change; failed mitigation => restored owned config/rules; pause => no new apply, rollback remains possible. Report exact scenario size and observed metrics, separate local vs live. A small set of meaningful tests beats exhaustive framework work. Verify permissions and deployment early; do not attempt live traffic against third parties.
+
+## Closeout evidence
+
+- P1.12 uses the DynamoDB journal, Step Functions approval callback, and EventBridge cleanup. Verification and TTL cleanup keep their original snapshot and ownership checks.
+- P1.13 aligns the deployed API contract with the existing dashboard client. Dashboard sign-in UX and any new dashboard hosting remain with Antigravity. See the [operator runbook](OPERATOR_RUNBOOK.md).
+- P1.14 separates local response and scenario evidence from AWS read-only checks in [STATUS.md](STATUS.md). Live apply stays disabled pending explicit authorization for the controlled demonstration.
 
 ## Cut order
 Defer Phase 2 entirely; optional shadow validation, memory, extra action types, animation, additional auth/UI polish, separate LLM report if necessary. Don't drop core human approval, deterministic execution boundaries, rollback, three scenarios or real WAF without explicit scope change. Demo should emphasize mitigation comparison and actual post-approval recovery.

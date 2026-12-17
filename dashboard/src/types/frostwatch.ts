@@ -132,6 +132,7 @@ export interface TelemetrySummary extends RouteMetricsSummary {
 }
 
 export interface TelemetryCapture {
+  window?: TimeWindow;
   summary: TelemetrySummary;
   minutes: TelemetryMinute[];
   records_written?: number;
@@ -200,7 +201,6 @@ export interface ProposedAction {
   evidence_refs: string[];
 }
 
-// P1.8 Sandbox result schema (docs/INCIDENT_CONTRACT.md)
 export interface SandboxRateEstimate {
   legitimate_proxy_n: number;
   legitimate_proxy_disrupted: number;
@@ -251,7 +251,6 @@ export interface SandboxResult {
   cache_observation: SandboxCacheObservation | null;
 }
 
-// P1.9–P1.11 Policy, Approval, Execution, Verification, Rollback & Incident Report
 export interface PolicyEvaluation {
   decision: "RequestApproval" | "Forbid" | "ApplyApproved" | string;
   allowed: boolean;
@@ -370,7 +369,6 @@ export interface IncidentRecord {
   coverage: TelemetryCoverage;
   proposed_actions: ProposedAction[];
   sandbox_results?: SandboxResult[];
-  // P1.9–P1.11 response lifecycle fields
   selected_action?: string | null;
   policy?: PolicyEvaluation | null;
   approval?: ApprovalRecord | null;
@@ -392,9 +390,32 @@ export interface WatcherEvaluationEntry {
   incident: IncidentRecord | null;
 }
 
+export type OperatorPermissionRole = "operator" | "reader" | "none";
+
+export interface CognitoAuthConfig {
+  loginUrl: string;
+  tokenUrl: string;
+  clientId: string;
+  redirectUri: string;
+}
+
+export interface AuthSession {
+  mode: "pkce" | "manual_token";
+  accessToken: string;
+  refreshToken: string | null;
+  tokenUse: "access";
+  subject: string | null;
+  username: string | null;
+  groups: string[];
+  role: OperatorPermissionRole;
+  expiresAtMs: number | null;
+  clientId: string | null;
+  issuer: string | null;
+}
+
 export interface LiveApiConfig {
   baseUrl: string;
-  bearerToken: string;
   workloadId: string;
   pollIntervalMs: number;
+  cognito: CognitoAuthConfig;
 }

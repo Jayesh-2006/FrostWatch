@@ -1,6 +1,5 @@
-"""Operator-gated mitigation lifecycle for a single durable SQLite worker."""
+"""Operator-gated mitigation lifecycle using a durable incident journal."""
 
-from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from hmac import compare_digest
@@ -8,6 +7,7 @@ import json
 import sqlite3
 from typing import Callable
 
+from frostwatch.journal import Journal, SQLiteJournal
 from frostwatch.policy import APPROVAL_WINDOW, canonical, digest, evaluate
 from frostwatch.response_types import MitigationTarget, Snapshot, StaleTarget
 from frostwatch.verification import Measurements, PROPAGATION, compare
@@ -18,36 +18,22 @@ VERIFICATION_TIMEOUT = timedelta(minutes=4)
 
 
 class Response:
-    def __init__(self, store: sqlite3.Connection, workload: Workload, targets: dict[str, MitigationTarget],
+    def __init__(self, store: sqlite3.Connection | Journal, workload: Workload, targets: dict[str, MitigationTarget],
                  paused: Callable[[], bool], *, clock=lambda: datetime.now(timezone.utc),
-                 allow_live: bool = False):
-        self.store, self.workload, self.targets = store, workload, targets
+                 allow_live: bool = False, prepare_live: bool | None = None):
+        self.store = SQLiteJournal(store, workload.workload_id) if isinstance(store, sqlite3.Connection) else store
+        self.workload, self.targets = workload, targets
+        self.prepare_live = allow_live if prepare_live is None else prepare_live
         self.paused, self.clock, self.allow_live = paused, clock, allow_live
-        with self.store:
-            self.store.execute("""CREATE TABLE IF NOT EXISTS mitigations (
-                incident_id TEXT PRIMARY KEY, workload_id TEXT NOT NULL, active INTEGER NOT NULL, document TEXT NOT NULL
-            )""")
-            self.store.execute("""CREATE UNIQUE INDEX IF NOT EXISTS mitigation_active_workload
-                                ON mitigations(workload_id) WHERE active = 1""")
-
-    @contextmanager
-    def _transaction(self):
-        with self.store:
-            self.store.execute("BEGIN IMMEDIATE")
-            yield
 
     def _load(self, incident_id: str) -> dict:
-        row = self.store.execute("SELECT document FROM mitigations WHERE incident_id = ? AND workload_id = ?",
-                                 (incident_id, self.workload.workload_id)).fetchone()
-        if row is None:
-            raise ValueError("unknown_response_incident")
-        return json.loads(row[0])
+        try:
+            return self.store.load(incident_id)
+        except KeyError:
+            raise ValueError("unknown_response_incident") from None
 
     def _save(self, record: dict) -> None:
-        incident = record["incident"]
-        self.store.execute("""INSERT INTO mitigations VALUES (?, ?, ?, ?)
-            ON CONFLICT(incident_id) DO UPDATE SET active = excluded.active, document = excluded.document""",
-            (incident["incident_id"], incident["workload_id"], record["active"], canonical(record)))
+        self.store.save(record)
 
     def _event(self, incident: dict, state: str, message: str, actor: str = "frostwatch") -> None:
         incident["state"] = state
@@ -93,12 +79,13 @@ class Response:
         proposal = proposals[0]
         sandbox = sandbox[0] if len(sandbox) == 1 else {}
         target = self.targets.get(proposal["type"])
-        with self._transaction():
-            existing = self.store.execute("SELECT 1 FROM mitigations WHERE incident_id = ?",
-                                          (incident["incident_id"],)).fetchone()
-            if existing:
-                return self._load(incident["incident_id"])["incident"]
-            incident.update(selected_action=action_id, audit_events=[])
+        with self.store.transaction():
+            try:
+                return self.store.load(incident["incident_id"])["incident"]
+            except KeyError:
+                pass
+            incident["selected_action"] = action_id
+            incident.setdefault("audit_events", [])
             record = {"incident": incident, "proposal": proposal, "sandbox": sandbox, "active": False}
             policy = self._decision(incident, proposal, sandbox, target) if target else {
                 "decision": "Forbid", "allowed": False, "reasons": ["no_mutation_target"],
@@ -107,7 +94,7 @@ class Response:
             if policy["allowed"]:
                 try:
                     now = self.clock()
-                    if target.live_binding is not None and not self.allow_live:
+                    if target.live_binding is not None and not self.prepare_live:
                         raise ValueError("live_responder_disabled")
                     if (before is None or before.scope != proposal["route_group"] or before.owned_rule is not None
                             or not before.usable(self._source(target), target.binding, now,
@@ -138,7 +125,7 @@ class Response:
         """The caller must authenticate and authorize the operator before invoking this method."""
         if not isinstance(operator, str) or not operator.strip() or len(operator) > 160 or type(approve) is not bool:
             raise ValueError("authenticated_operator_decision_required")
-        with self._transaction():
+        with self.store.transaction():
             record = self._load(incident_id)
             incident = record["incident"]
             approval = incident.get("approval")
@@ -186,13 +173,12 @@ class Response:
         return None
 
     def apply(self, incident_id: str) -> dict:
-        with self._transaction():
+        with self.store.transaction():
             record = self._load(incident_id)
             incident = record["incident"]
             if incident["state"] != "PENDING_APPROVAL" or incident["approval"]["status"] != "approved":
                 return incident
-            if self.store.execute("SELECT 1 FROM mitigations WHERE workload_id = ? AND active = 1",
-                                  (self.workload.workload_id,)).fetchone():
+            if self.store.active_incidents():
                 return incident
             if reason := self._gate(record):
                 return self._apply_denied(record, reason)
@@ -203,9 +189,9 @@ class Response:
             self._event(incident, "APPLYING", "Rollback snapshot committed before mutation.")
             self._save(record)
 
-        # Keep the write transaction across the bounded target call. A crashed
-        # worker leaves the committed APPLYING intent for cleanup, never replay.
-        with self._transaction():
+        # A crashed worker leaves the committed APPLYING intent for cleanup.
+        # The deployed responder serializes apply and cleanup in one Lambda.
+        with self.store.transaction():
             record = self._load(incident_id)
             incident = record["incident"]
             if incident["state"] != "APPLYING":
@@ -262,7 +248,7 @@ class Response:
 
     def tick(self, incident_id: str, after: Measurements | None = None) -> dict:
         """Drive verification and TTL cleanup even while new applies are paused."""
-        with self._transaction():
+        with self.store.transaction():
             record = self._load(incident_id)
             incident = record["incident"]
             now = self.clock()
@@ -349,7 +335,7 @@ class Response:
 
     def rollback(self, incident_id: str) -> dict:
         """Recover an owned active mutation using the original approval and snapshot."""
-        with self._transaction():
+        with self.store.transaction():
             record = self._load(incident_id)
             if not record["active"]:
                 return record["incident"]
@@ -358,9 +344,7 @@ class Response:
             return self._restore(record)
 
     def active_incidents(self) -> list[str]:
-        return [row[0] for row in self.store.execute(
-            "SELECT incident_id FROM mitigations WHERE workload_id = ? AND active = 1",
-            (self.workload.workload_id,))]
+        return self.store.active_incidents()
 
     def get(self, incident_id: str) -> dict:
         return self._load(incident_id)["incident"]

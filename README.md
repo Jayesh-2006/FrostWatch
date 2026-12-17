@@ -1,6 +1,6 @@
 # Frostwatch
 
-Frostwatch collects application and edge telemetry, investigates anomalies, and proposes scoped mitigations for the Frosty Finds demo workload. This checkpoint contains the P1.0–P1.11 engine and Antigravity’s standalone operator dashboard. The AWS foundation and telemetry collection were verified live. Cedar policy, approval binding, response adapters, verification, and rollback were exercised locally with isolated or mocked targets. See [implementation status](docs/STATUS.md) for evidence and limitations.
+Frostwatch collects application and edge telemetry, investigates anomalies, and proposes scoped mitigations for the Frosty Finds demo workload. Operators review evidence and sandbox estimates through an authenticated API. Approved actions pass a final Cedar policy check and have a durable execution journal, recovery checks, and time-bound cleanup.
 
 | Directory | Responsibility |
 |---|---|
@@ -55,7 +55,7 @@ npm ci
 npm run dev
 ```
 
-Open the [dashboard](http://localhost:5174). Switch between the P1.8 sandbox results, the six isolated P1.9–P1.11 lifecycle cases, and the P1.6/P1.7 baseline. The built-in views load checked-in JSON and work on a fresh clone. See the [dashboard guide](dashboard/README.md) for import and the Operator API contract.
+Open the [dashboard](http://localhost:5174). The built-in views contain sandbox results, isolated lifecycle cases and baseline comparisons. They load checked-in JSON on a fresh clone. See the [operator runbook](docs/OPERATOR_RUNBOOK.md) for Cognito sign-in and live dashboard setup.
 
 ## Verify a clean checkout
 
@@ -77,12 +77,6 @@ Push-Location demo_store/backend
 ..\..\.venv\Scripts\python.exe -m unittest discover -s tests
 Pop-Location
 ```
-
-## Remaining integration
-
-- **P1.12** wires durable orchestration, authenticated approval callbacks, expiry and pause handling, and scheduled verification and rollback.
-- **P1.13** connects the standalone dashboard to the authenticated Operator API, sign-in, and hosting. The checked-in client exercises that contract only in local tests today.
-- **P1.14** verifies the complete workflow against the owned AWS demo workload, including observed mitigation effects and rollback.
 
 ## Collaborate safely
 
@@ -108,7 +102,7 @@ python -m scripts.stack outputs
 python -m scripts.stack seed-config
 ```
 
-CDK synthesizes a single CloudFormation template. The operator script validates it, prints the change set, and executes it using the current session. It refuses data-table removal and replacement in deploys. The inline placeholder and the stack-owned app artifact bucket avoid a project-wide CDK bootstrap. Stack outputs contain the deploy-specific bindings.
+CDK synthesizes a single CloudFormation template. The deploy script validates it and prints the change set. The inline placeholder and the stack-owned app artifact bucket avoid a project-wide CDK bootstrap. Stack outputs contain the deploy-specific bindings.
 
 ## Integrate the demo
 
@@ -139,6 +133,21 @@ python -m scripts.publish_storefront
 
 Use `StorefrontUrl` from stack outputs. The hosted branch and `http://localhost:5173` are permitted origins. The application reads the workload config through its Lambda role. Versioned config changes use the AWS-credentialed operator scripts.
 
+## Deploy the operator backend
+
+Install `uv` to resolve the Lambda dependencies for Linux. Package the operator runtime and the demo gateway cache probe, then review and execute the stack change set.
+
+```powershell
+python -m infrastructure.app
+python -m scripts.package_operator
+python -m scripts.package_demo
+python -m scripts.stack deploy --operator-zip .local/operator.zip --artifact-zip .local/demo-store.zip --handler demo_gateway.handler --live-apply false
+python -m scripts.stack execute-plan --change-set <reviewed-change-set-arn>
+python -m scripts.operator_smoke
+```
+
+The watcher collects completed telemetry windows and calls Nova Micro only for eligible anomalies. A separate Step Functions responder handles recorded operator decisions, post-change verification and cleanup. The default deployment leaves live applies disabled. See the [operator runbook](docs/OPERATOR_RUNBOOK.md) for the demonstration, resource usage and restoration procedure.
+
 ## Run a smoke check and collect evidence
 
 ```powershell
@@ -161,4 +170,4 @@ The collector reads complete UTC minutes. Use `--end` to requery a fixed UTC min
 python -m scripts.stack destroy --confirm FrostwatchPhase1
 ```
 
-This empties the private application-artifact prefix and deletes the stack, including its demo data, telemetry, log groups, associated regional WAF resources, and storefront when enabled.
+This empties the owned artifact prefixes and deletes the stack, including the operator journal, user pool, demo data, telemetry, log groups, associated regional WAF resources, and storefront when enabled.

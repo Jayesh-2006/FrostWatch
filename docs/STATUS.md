@@ -2,7 +2,11 @@
 
 Last verified 17 Dec 2026. The foundation stack and Frosty Finds demo remain deployed in Sydney.
 
-## Milestones
+## Final integration audit
+
+See the [closure report](CLOSURE_REPORT.md) for the current deployment, verified evidence, known limits, costs and exact demonstration steps. The local dashboard now includes Cognito hosted sign-in, read-only telemetry and incident views, and exact-digest operator controls. The audit fixed callback handling, disconnect and polling races, incident selection and the localhost port contract. The existing AWS deployment remains in service with live apply disabled. Live incident detail on a stored incident, successful operator writes and real mitigation recovery remain unverified.
+
+## Milestones and historical evidence
 | Batch | State | Evidence |
 |---|---|---|
 | P1.0 | Verified live | Toolkit and local `winterhack` session returned the expected project identity. Selected Region `ap-southeast-2`. The AWS plan was `FREE` and `ACTIVE` with USD 98.21 remaining at preflight. IAM simulation with Sydney request context allowed the relevant actions. `amazon.nova-micro-v1:0` returned a successful Converse response with a maximum of eight output tokens. |
@@ -17,9 +21,24 @@ Last verified 17 Dec 2026. The foundation stack and Frosty Finds demo remain dep
 | P1.9 | Verified locally with Cedar | Static guard, deny-by-default evaluation, immutable approval digest and expiry, and final rechecks. Unsafe scopes, fixture/synthetic provenance, uncertain impact, policy errors and stale prerequisites denied. |
 | P1.10 | Implemented and verified with mocked AWS calls | Scoped regional WAFv2 and versioned DynamoDB cache adapters, durable local snapshots, conditional writes, one active mutation per workload, and duplicate-call protection. Live enforcement remains unverified. |
 | P1.11 | Verified in isolation | Measured before/after comparison, deterministic incident report, propagation and verification deadlines, TTL cleanup, and owned rollback. Failure paths cover ambiguous apply, regression, insufficient evidence, and config drift. |
-| P1.12 | Pending | Durable orchestration, authenticated approval callbacks, pause and expiry handling, and scheduled verification and rollback. |
-| P1.13 | Standalone UI implemented | Antigravity's dashboard renders the P1.8 sandbox output and six mocked lifecycle cases. The Operator API, sign-in, hosting, and end-to-end wiring remain pending. |
-| P1.14 | Pending | End-to-end AWS evaluation, including approved apply, observed recovery, and verified rollback. |
+| P1.12 | Deployed, execution verified in isolation | DynamoDB journal and conditional workload leases, Step Functions Standard approval callback, EventBridge verification and cleanup, and persistent pause and expiry. Local response checks include approved apply, rejection, rollback, drift and interrupted apply. |
+| P1.13 | Backend deployed, dashboard integrated locally | Cognito access tokens, reader and operator groups, exact localhost CORS and the browser PKCE flow. Amplify hosts the storefront. |
+| P1.14 | Read-only deployment and local matrix audited | Six offline controls, two five-scenario refinement suites, isolated orchestration and bounded Sydney connectivity. Live apply remains disabled. Architecture and feature review belongs to the project owner. |
+
+## Operator closeout
+
+- The local rules run classified the 72-request flash fixture as genuine surge, the two 72-request abuse fixtures as bot flood and scraping, the 24-request slow fixture as a dependency failure, and the 72-request mixed fixture as mixed. The 24-request normal fixture produced no anomaly. All anomalous rule-only results were observe-only. Both five-scenario refinement suites preserved these classifications with zero Bedrock calls.
+- The existing isolated responder harness passed WAF and cached-read apply and recovery, approval rejection, duplicate apply, stale binding, expiry and pause gates, owned cleanup, interrupted apply, inadequate evidence, and `NEEDS_REVIEW` on rollback drift. Its WAF, DynamoDB config, and CloudWatch inputs were mocked.
+- A local DynamoDB emulator exercised HTTP authorization, the disabled live gate, digest mismatch and rejection, repeat approvals, persisted state across journal recreation, worker leases, pause, and owned restoration. A mocked Step Functions callback exercised the stored decision and apply/verification worker through measured resolution.
+- AWS Toolkit verified the expected Sydney stack and current Free plan, Nova Micro availability, and simulated permissions for the planned service operations. The project has ten regional Lambda concurrency slots, so worker serialization uses durable conditional leases. Scheduled inference is capped at 12 Nova Micro calls per UTC day.
+- The [operator runbook](OPERATOR_RUNBOOK.md) contains the integration handoff, controlled demonstration and restoration procedure, and estimated ongoing costs.
+
+### Deployed read-only checks
+
+- The existing Sydney stack added the operator REST API, Cognito user pool and hosted sign-in, operator/watcher/responder Lambdas, incident journal, Standard response workflow, and collection/cleanup schedules. The reviewed change set removed no resources. Live applies were disabled.
+- CORS preflight returned 204. API Gateway rejected missing and ID tokens with 401. The API rejected an authenticated user without a group and a reader calling pause with 403. An authenticated reader received 200 on health, metrics, and incident listing, and 404 for an unknown incident. The temporary reader was deleted.
+- The scheduled Watcher delivered a six-minute capture bounded to the owned CloudWatch sources. The hosted Cognito PKCE sign-in page, Amplify storefront, and workload health each returned 200. The private cache probe found the owned workload snapshot and did not confirm a fresh cached read at the time of the check.
+- After the verification-slot update, the deployed responder hash matched the reviewed archive and the Standard state machine was active. The ACL still contained zero rules. The storefront config stayed at version 5 with zero injected delay and degraded mode off. There was no live incident detail to inspect. Local and fixture replays supply the positive lifecycle cases.
 
 ## Checkpoint verification
 
@@ -55,10 +74,10 @@ python -m scripts.telemetry --minutes 2 --end '2026-12-17T09:43:00+00:00' --pers
 
 The p95 values describe this small smoke window, which includes the deliberate slowdown. The independent CloudWatch `AWS/WAFV2` `AllowedRequests` metric reported 6 and 23 for the two minutes. A consistent DynamoDB read confirmed 20 requests and 20 expiring samples for `09:42Z`. The collector exposes source coverage and read caps. Unjoined WAF `ALLOW` rows affect edge counters and leave the observed request count unchanged. Raw WAF data remains in its short-retention CloudWatch group. Normalized evidence drops raw addresses and headers. Samples expire after 30 minutes and aggregates after two hours.
 
-## Remaining limits and blockers
+## Foundation checkpoint limits
 
 - No AWS permission or service availability blocker remained for the deployed foundation. Local CDK synthesis used host access for Node.js package extraction. Live SDK smoke checks used the existing login profile with host network access.
-- Flood, scrape, and mixed remain offline fixtures. The live workload runs capped health and catalog reads. End-to-end incident evaluation and WAF enforcement remain later batches.
+- Flood, scrape, and mixed were evaluated offline. The final audit kept live apply disabled and used capped health and catalog reads.
 - The app and storefront handoff is deployed. Browser verification covered the catalog and API-online status. Login, cart, checkout, and cache were verified through the live API.
 
 ## Intelligence evaluation setup
@@ -159,7 +178,7 @@ A scoped read of the owned Sydney DynamoDB snapshot found a nonempty catalog ent
 - Local smoke checks exercised WAF request-shape validation against the installed botocore model, measured WAF and cache recovery, duplicate apply, TTL cleanup while paused, and conditional restores preserving unrelated WAF rules and the storefront fault delay. Thirteen blocked cases made zero writes. Fault checks covered interrupted apply with a new worker, a timeout after a mock WAF write, shopper regression, verification timeout, and config drift that correctly escalated to `NEEDS_REVIEW`. The mocked CloudWatch reader counted blocks for only the selected rule and measured successful fresh cached reads. The untracked run harness is `.local/p19-p111-smoke.py`.
 - Nova Micro stays the default. The submission prompt now asks for all hypotheses in one tool call. The Analyst accepts the first submission in the valid evidence-then-finding sequence and ignores subsequent calls. It still validates the first finding normally and logs all attempts. A mocked four-submission turn retained only the first under the two-call budget. Live mixed-incident quality was not rerun. No new Bedrock calls or AWS writes were made.
 
-### Deployment and Antigravity handoff
+### Responder handoff before the operator backend deployment
 
 - Antigravity's [standalone dashboard](../dashboard/README.md) renders the [additive incident schema](INCIDENT_CONTRACT.md), including policy, approval, before/after verification, rollback, audit events, and the incident report. The six replay cases use mock targets. The Operator API client has local contract coverage. Authenticated callbacks, operator identity, dashboard CORS, and controlled shopper probes remain integration work.
 - The deployed responder can reuse the current regional ACL, REST stage, app config table, and two log groups. Keep the ACL dedicated to the registered workload stage. The private responder needs `wafv2:GetWebACL`, `wafv2:GetWebACLForResource`, and `wafv2:UpdateWebACL` scoped to the owned regional ACL as supported for API Gateway. The cache adapter needs `dynamodb:GetItem` and `dynamodb:UpdateItem` on the existing config table limited by `dynamodb:LeadingKeys` to the registered workload. The stack binding resolver needs `cloudformation:DescribeStacks` on the owned stack, or the deployment can supply validated bindings directly. The verifier's read role needs `logs:FilterLogEvents` on the two owned groups. The Analyst needs no responder permissions. Validate the final role policy with IAM Access Analyzer at deployment.

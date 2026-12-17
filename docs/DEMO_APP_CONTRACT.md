@@ -18,6 +18,8 @@ JSON, status codes meaningful, request IDs echoed/available; error object {error
 ## Observability contract
 Emit one structured JSON event per request in Lambda logs with event_type=request, schema_version=1, workload_id (env), request_id, timestamp UTC, route_group (login/catalog/cart/checkout/health), method, status, latency_ms, dependency_latency_ms (nullable), dependency_error, pseudonymous client/session identifiers when available, login_success (nullable), cart_added / checkout_completed booleans, degraded_mode, cache_age_seconds (nullable). Measure total and dependency time with monotonic clock. No raw query strings, user credentials, headers, bodies, tokens or personal data. Tell Codex if a field is unavailable.
 The deployed Lambda adapter adds optional `gateway_request_id` from the API Gateway context for AWS WAF correlation. The application's existing `request_id` and response header still serve caller trace correlation.
+
+Codex's Lambda gateway adapter also accepts an IAM-only direct invocation for a cache probe. It runs the existing storefront cached-catalog path against the durable snapshot using an ephemeral read-only repository. It returns freshness, timing and success only. The probe has no HTTP route and cannot change the persisted config or cache.
 Codex queries/aggregates these structured logs and WAF logs; app does not import Frostwatch or write telemetry into core engine. Separate app DB metrics from injected delay, with fault_injected flag only in protected development diagnostics not analyst inference. The observer shouldn't need a label to recognize slow DB.
 
 ## Config / database integration

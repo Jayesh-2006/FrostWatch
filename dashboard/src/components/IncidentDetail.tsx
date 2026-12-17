@@ -19,10 +19,12 @@ import {
   XCircle,
 } from "lucide-react";
 import type {
+  DataProvenance,
   EvidenceBlock,
   EvidenceMetrics,
   HypothesisAssessment,
   MeasurementWindow,
+  OperatorPermissionRole,
   SandboxResult,
   WatcherEvaluationEntry,
 } from "../types/frostwatch";
@@ -44,7 +46,12 @@ import {
 
 interface IncidentDetailProps {
   entry: WatcherEvaluationEntry | null;
+  provenance: DataProvenance;
   liveHasToken: boolean;
+  operatorRole: OperatorPermissionRole | null;
+  liveApplyEnabled: boolean | null;
+  workloadPaused: boolean | null;
+  sessionExpired: boolean;
   decisionBusy: boolean;
   decisionError: string | null;
   onOperatorDecision: (
@@ -260,7 +267,12 @@ function describeMeasurementSource(m: MeasurementWindow | null | undefined): str
 
 export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   entry,
+  provenance,
   liveHasToken,
+  operatorRole,
+  liveApplyEnabled,
+  workloadPaused,
+  sessionExpired,
   decisionBusy,
   decisionError,
   onOperatorDecision,
@@ -276,7 +288,9 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   if (!entry) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-        Select an evaluation or incident from the queue to inspect details.
+        {provenance === "live_api"
+          ? "No live incidents currently recorded for this workload. Live GET polling never invokes probes or Bedrock calls."
+          : "Select an evaluation or incident from the queue to inspect details."}
       </div>
     );
   }
@@ -328,14 +342,54 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
     : null;
 
   const isLiveMode = entry.provenance === "live_api";
+  const isOperator = operatorRole === "operator";
   const remainingApproval = formatRemainingUntil(inc.approval?.expires_at, nowMs);
-  const canSubmitLiveDecision =
+  const baseDecisionEligible =
     isLiveMode &&
+    !sessionExpired &&
     liveHasToken &&
+    isOperator &&
     inc.state === "PENDING_APPROVAL" &&
     inc.approval?.status === "pending" &&
     Boolean(inc.approval?.proposal_digest) &&
     !remainingApproval.expired;
+
+  const canApproveLive =
+    baseDecisionEligible &&
+    liveApplyEnabled === true &&
+    workloadPaused !== true &&
+    inc.policy?.allowed !== false;
+  const canRejectLive = baseDecisionEligible;
+
+  let decisionRestrictionNote: string;
+  if (!isLiveMode) {
+    decisionRestrictionNote =
+      "Read-only fixture/mock view: approvals never mutate or fake success outside an authenticated Live Operator API.";
+  } else if (sessionExpired) {
+    decisionRestrictionNote =
+      "Cognito session expired — re-authenticate before submitting an operator decision.";
+  } else if (!liveHasToken) {
+    decisionRestrictionNote =
+      "Provide an authenticated Cognito access token in Sign In / Live API to submit decisions.";
+  } else if (!isOperator) {
+    decisionRestrictionNote =
+      "Read-only Cognito permissions ('readers' group): approve, reject, and pause require the 'operators' group.";
+  } else if (inc.state !== "PENDING_APPROVAL" || inc.approval?.status !== "pending") {
+    decisionRestrictionNote =
+      "Decision buttons activate only for PENDING_APPROVAL incidents with an unexpired pending digest.";
+  } else if (remainingApproval.expired) {
+    decisionRestrictionNote =
+      "Approval window has elapsed; refresh live state to confirm expiry.";
+  } else if (liveApplyEnabled !== true) {
+    decisionRestrictionNote =
+      "Approve disabled: backend reports live_apply_enabled=false (409 live_apply_disabled). Operators may still reject pending candidates.";
+  } else if (workloadPaused === true) {
+    decisionRestrictionNote =
+      "Approve disabled while workload pause is active (409 workload_paused).";
+  } else {
+    decisionRestrictionNote =
+      "Sends { proposal_digest } to POST /incidents/{id}/approve or /reject with Bearer access token.";
+  }
 
   const beforeM = inc.verification?.before_after?.before ?? null;
   const afterM = inc.verification?.before_after?.after ?? null;
@@ -382,7 +436,7 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
         ? `policy=${inc.policy?.decision ?? "—"} · approval=${inc.approval.status}`
         : inc.policy
           ? `policy=${inc.policy.decision} (${inc.policy.reasons.join(", ") || "ok"})`
-          : "Awaiting response preparation (P1.9/P1.12)",
+          : "Awaiting response preparation",
       time: inc.approval?.decided_at
         ? formatUtcTime(inc.approval.decided_at)
         : inc.approval?.expires_at
@@ -639,14 +693,14 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
           <span className="font-mono text-[10px] text-slate-500">
             {inc.policy?.cedar_policy_version
               ? `cedar_version=${inc.policy.cedar_policy_version.slice(0, 14)}…`
-              : "P1.9/P1.12 response policy"}
+              : "Cedar response policy"}
           </span>
         </div>
 
         {!inc.policy && !inc.approval ? (
           <div className="mt-3 rounded-md border border-dashed border-slate-300 bg-slate-50 p-4 text-xs text-slate-600">
             No policy evaluation or approval envelope recorded on this incident yet (investigation-only
-            artifact; awaiting P1.9/P1.12 response worker).
+            artifact; awaiting response worker).
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -790,7 +844,7 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={!canSubmitLiveDecision || decisionBusy}
+                    disabled={!canApproveLive || decisionBusy}
                     onClick={() =>
                       inc.approval?.proposal_digest &&
                       void onOperatorDecision(
@@ -801,12 +855,12 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                     }
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                   >
-                    {!isLiveMode && <Lock className="h-3.5 w-3.5" />}
+                    {!canApproveLive && <Lock className="h-3.5 w-3.5" />}
                     {decisionBusy ? "Submitting..." : "Approve Exact Action"}
                   </button>
                   <button
                     type="button"
-                    disabled={!canSubmitLiveDecision || decisionBusy}
+                    disabled={!canRejectLive || decisionBusy}
                     onClick={() =>
                       inc.approval?.proposal_digest &&
                       void onOperatorDecision(
@@ -817,22 +871,12 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                     }
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
                   >
-                    {!isLiveMode && <Lock className="h-3.5 w-3.5" />}
+                    {!canRejectLive && <Lock className="h-3.5 w-3.5" />}
                     Reject
                   </button>
                 </div>
 
-                <p className="text-[11px] text-slate-500">
-                  {!isLiveMode
-                    ? "Read-only fixture/mock view: approvals never mutate or fake success outside an authenticated Live Operator API."
-                    : !liveHasToken
-                      ? "Provide an authenticated Cognito/Operator Bearer token in Connect Live API to submit decisions."
-                      : inc.state !== "PENDING_APPROVAL" || inc.approval?.status !== "pending"
-                        ? "Decision buttons activate only for PENDING_APPROVAL incidents with an unexpired pending digest."
-                        : remainingApproval.expired
-                          ? "Approval window has elapsed; refresh live state to confirm expiry."
-                          : "Sends { proposal_digest } to POST /incidents/{id}/approve or /reject."}
-                </p>
+                <p className="text-[11px] text-slate-500">{decisionRestrictionNote}</p>
               </div>
             </div>
           </div>
