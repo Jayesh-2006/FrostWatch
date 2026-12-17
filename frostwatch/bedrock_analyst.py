@@ -95,7 +95,8 @@ class BedrockAnalyst:
             if tool_reads == 1 and budget.calls == 2 and submissions == 1:
                 finding = dict(confidence=confidence, severity=severity, summary=summary,
                                evidence_refs=evidence_refs, hypotheses=hypotheses)
-            return "Submission received."
+                return "Submission received."
+            return "Additional submission ignored. Put all hypotheses in the first submission."
 
         try:
             if self.model is None:
@@ -111,7 +112,7 @@ class BedrockAnalyst:
             )("Investigate the current window.")
             tokens = result.metrics.accumulated_usage
             usage.update({key: tokens.get(key, 0) for key in ("inputTokens", "outputTokens")})
-            if finding is None or tool_reads != 1 or submissions != 1:
+            if finding is None or tool_reads != 1:
                 raise ValueError("incomplete_bedrock_investigation")
             return json.dumps(finding, allow_nan=False)
         except ClientError as exc:

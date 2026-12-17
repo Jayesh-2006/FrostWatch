@@ -13,6 +13,7 @@ _netrc
 .envrc
 .env
 .env.*
+.env-*
 !.env.example
 *.pem
 *.key
@@ -23,6 +24,7 @@ _netrc
 id_rsa
 id_ed25519
 secrets/
+.secrets/
 secrets.local.*
 
 # Runtime data and deploy-specific output
@@ -44,6 +46,7 @@ stack-outputs.json
 
 # Dependencies, caches, and build artifacts
 .venv/
+.venv-*/
 venv/
 __pycache__/
 *.py[cod]
@@ -56,6 +59,7 @@ __pycache__/
 htmlcov/
 node_modules/
 .npm/
+.cache/
 .vite/
 *.tsbuildinfo
 cdk.out/
@@ -63,6 +67,9 @@ dist/
 build/
 coverage/
 *.zip
+*.tgz
+*.tar.gz
+*.7z
 
 # Temporary files and editor/OS state
 tmp/

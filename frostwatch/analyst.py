@@ -7,7 +7,7 @@ TYPES = {"bot_flood", "scraping", "slow_database", "genuine_surge"}
 Reasoner = Callable[[list[EvidenceBlock], dict], str]
 
 SYSTEM_PROMPT = """Investigate an application incident with read_evidence, then submit_finding.
-Use each tool exactly once, in that order. Submit one assessment for each plausible explanation.
+Call read_evidence once, then call submit_finding once. Put every hypothesis in that one submission.
 Each evidence value is current one-minute observation versus the median baseline minute.
 Use supported only when the measurements favor that explanation. Use possible when signals compete
 or coverage is thin, and contradicted when the observed direction goes against it. Multiple separate

@@ -1,5 +1,6 @@
 export type DataProvenance =
   | "saved_fixture"
+  | "mock_lifecycle_replay"
   | "captured_aws_snapshot"
   | "imported_file"
   | "live_api";
@@ -109,6 +110,7 @@ export interface SourceCoverageStatus {
 
 export interface TelemetryCoverage {
   source?: string;
+  acl_binding?: string;
   collected_at?: string;
   app?: SourceCoverageStatus;
   waf?: SourceCoverageStatus;
@@ -179,6 +181,7 @@ export interface ModelUsage {
   model_calls: number;
   model_id?: string;
   evidence_reads?: number;
+  finding_submissions?: number;
   inputTokens?: number;
   outputTokens?: number;
 }
@@ -197,73 +200,151 @@ export interface ProposedAction {
   evidence_refs: string[];
 }
 
-// Optional additive interfaces reserved for P1.8–P1.12 backend extensions.
-export interface SandboxCandidateComparison {
+// P1.8 Sandbox result schema (docs/INCIDENT_CONTRACT.md)
+export interface SandboxRateEstimate {
+  legitimate_proxy_n: number;
+  legitimate_proxy_disrupted: number;
+  legitimate_proxy_disruption_fraction: number | null;
+  scoped_legitimate_proxy_n?: number;
+  scoped_legitimate_proxy_disruption_fraction?: number | null;
+  suspicious_proxy_n: number;
+  suspicious_proxy_reduced: number;
+  suspicious_proxy_reduction_fraction: number | null;
+  unknown_n: number;
+  unknown_affected: number;
+  would_limit_total: number;
+}
+
+export interface SandboxCacheEstimate {
+  catalog_read_sample_n: number;
+  potential_live_dependency_reads_avoided_in_sample: number;
+  observed_dependency_p95_ms: number | null;
+  baseline_dependency_p95_ms: number | null;
+}
+
+export interface SandboxCacheObservation {
+  source: string;
+  checked_at: string;
+  snapshot_age_seconds: number | null;
+  max_age_seconds: number;
+  served_cached_read: boolean;
+  observed_read_ms: number | null;
+  fresh_for_candidate_ttl: boolean;
+}
+
+export interface SandboxResult {
   action_id: string;
-  verdict?: "accepted" | "rejected" | "unknown";
-  sample_count?: number;
-  estimated_legit_impact_pct?: number | null;
-  suspicious_restricted_pct?: number | null;
-  cache_freshness_ok?: boolean | null;
-  cache_age_seconds?: number | null;
-  uncertainty?: string | null;
-  reason?: string | null;
+  kind: "prediction" | string;
+  method: "rolling_rate_replay" | "cache_eligibility" | "none" | string;
+  status: "supported" | "rejected" | "insufficient_evidence" | "observe" | string;
+  reason: string;
+  window: TimeWindow;
+  coverage: {
+    sample_n: number;
+    observed_requests: number;
+    rate_key_source?: string;
+    scoped_samples?: number;
+    scoped_samples_with_key?: number;
+    observed_minute_samples?: number;
+  };
+  estimate: SandboxRateEstimate | SandboxCacheEstimate | null;
+  cache_observation: SandboxCacheObservation | null;
 }
 
-export interface SandboxValidationResult {
-  status?: string;
-  window?: TimeWindow;
-  sample_count?: number;
-  candidate_comparisons?: SandboxCandidateComparison[];
-  count_mode_observation?: Record<string, unknown> | null;
-  notes?: string;
-  evaluated_at?: string;
-}
-
+// P1.9–P1.11 Policy, Approval, Execution, Verification, Rollback & Incident Report
 export interface PolicyEvaluation {
-  decision?: "AutoApply" | "RequestApproval" | "Forbid" | string;
-  allowed?: boolean;
+  decision: "RequestApproval" | "Forbid" | "ApplyApproved" | string;
+  allowed: boolean;
+  cedar_policy_version?: string;
+  reasons: string[];
   proposal_digest?: string;
   expires_at?: string;
-  cedar_policy_version?: string;
-  reasons?: string[];
 }
 
 export interface ApprovalRecord {
-  status?: "pending" | "approved" | "rejected" | "expired" | string;
-  proposal_digest?: string;
+  status: "pending" | "approved" | "rejected" | "expired" | string;
+  proposal_digest: string;
+  expires_at: string;
   decided_by?: string;
   decided_at?: string;
-  expires_at?: string;
-  comment?: string;
+}
+
+export interface AppliedActionEntry {
+  action_id: string;
+  target_ref: string;
+  applied_at: string;
+  expires_at: string;
+  snapshot_id: string;
 }
 
 export interface ExecutionRecord {
-  status?: string;
-  applied_actions?: Array<{
-    action_id: string;
-    target_ref?: string;
-    applied_at?: string;
-    expires_at?: string;
-    snapshot_id?: string;
-  }>;
-  rollback_snapshot_available?: boolean;
+  status:
+    | "applying"
+    | "submitted"
+    | "confirmed"
+    | "denied"
+    | "apply_uncertain"
+    | "restored"
+    | string;
+  error?: string;
+  applied_actions: AppliedActionEntry[];
+  rollback_snapshot_available: boolean;
+}
+
+export interface MeasurementWindow {
+  start: string;
+  end: string;
+  collected_at: string;
+  source: "isolated" | "owned_cloudwatch" | string;
+  target_binding: string;
+  complete: boolean;
+  scoped_requests: number;
+  app_requests: number;
+  app_5xx: number;
+  suspicious_requests: number | null;
+  owned_rule_blocks: number;
+  cached_reads: number;
+  scoped_p95_ms: number | null;
+  shopper_probes: number;
+  successful_shopper_probes: number;
+  scope?: string | null;
+  owned_rule?: string | null;
 }
 
 export interface VerificationResult {
-  status?: string;
+  status: "waiting" | "recovered" | "regression" | "failed" | string;
+  summary?: string;
   verified_at?: string;
   rollback_triggered?: boolean;
   rollback_verified?: boolean;
-  summary?: string;
-  before_after?: Record<string, unknown>;
+  before_after?: {
+    before: MeasurementWindow;
+    after: MeasurementWindow | null;
+  };
+}
+
+export interface RollbackRecord {
+  status: "pending" | "restored" | "failed" | string;
+  reason: string;
+  started_at: string;
+  confirm_after?: string;
+  verified_at?: string;
+  error?: string;
 }
 
 export interface AuditEvent {
   timestamp: string;
-  state: string;
-  actor?: string;
+  state: IncidentState | string;
+  actor: string;
   message: string;
+}
+
+export interface IncidentReport {
+  state: IncidentState | string;
+  summary: string;
+  action_id: string | null;
+  verification: VerificationResult | null;
+  rollback: RollbackRecord | null;
 }
 
 export interface IncidentRecord {
@@ -288,18 +369,21 @@ export interface IncidentRecord {
   evidence: EvidenceBlock[];
   coverage: TelemetryCoverage;
   proposed_actions: ProposedAction[];
-  // Additive P1.8–P1.12 extension fields (optional, never invented client-side)
+  sandbox_results?: SandboxResult[];
+  // P1.9–P1.11 response lifecycle fields
   selected_action?: string | null;
-  validation?: SandboxValidationResult | null;
   policy?: PolicyEvaluation | null;
   approval?: ApprovalRecord | null;
   execution?: ExecutionRecord | null;
   verification?: VerificationResult | null;
+  rollback?: RollbackRecord | null;
   audit_events?: AuditEvent[] | null;
+  incident_report?: IncidentReport | null;
 }
 
 export interface WatcherEvaluationEntry {
   record_key: string;
+  suite?: string;
   scenario?: string;
   requests?: number;
   decision: WatcherDecision;

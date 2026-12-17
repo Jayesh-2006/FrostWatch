@@ -48,6 +48,7 @@ def fixture_window(name, workload, end, count=None, seed=7, *, journeys=False):
 def captured(path: Path):
     payload = json.loads(path.read_text(encoding="utf-8-sig"))
     summary = payload["summary"]
+    summary["coverage"] = {**summary["coverage"], "source": "imported_capture"}
     return (Window(datetime.fromisoformat(summary["window_start"]), datetime.fromisoformat(summary["window_end"])),
             Evidence(summary, payload["minutes"], {}))
 
@@ -146,7 +147,7 @@ def main():
         from infrastructure.aws_session import Deployment
         outputs = Deployment.load(session, workload).outputs
         provider = CloudWatchEvidence(session.client("logs"), outputs["AppLogGroup"], outputs["WafLogGroup"],
-                                      outputs["WebAclArn"], outputs["ApiStage"])
+                                      outputs["WebAclArn"], outputs["ApiStage"], outputs["RestApiId"])
         replay_workload = replace(workload, sample_limit_per_minute=SANDBOX_SAMPLE_LIMIT)
         while True:
             end = latest_minute(args.lag_seconds)

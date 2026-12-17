@@ -1,20 +1,20 @@
 # Frostwatch
 
-Frostwatch collects request telemetry for an AWS-hosted workload. The Phase 1 foundation protects the Frosty Finds demo with an owned regional WAF ACL and makes application and edge evidence available to later incident-response batches. See [implementation status](docs/STATUS.md) for live results.
+Frostwatch collects application and edge telemetry, investigates anomalies, and proposes scoped mitigations for the Frosty Finds demo workload. This checkpoint contains the P1.0–P1.11 engine and Antigravity’s standalone operator dashboard. The AWS foundation and telemetry collection were verified live. Cedar policy, approval binding, response adapters, verification, and rollback were exercised locally with isolated or mocked targets. See [implementation status](docs/STATUS.md) for evidence and limitations.
 
 | Directory | Responsibility |
 |---|---|
-| `frostwatch/` | Workload configuration, normalized events, log queries, aggregates, and bounded samples |
-| `infrastructure/` | Python CDK, AWS resource bindings, and the demo’s Lambda integration adapter |
+| `frostwatch/` | Telemetry, Watcher, Analyst, mitigation planning and sandboxing, Cedar policy, response journal, and recovery verification |
+| `infrastructure/` | Python CDK, AWS resource bindings, scoped WAF and cache adapters, and the demo’s Lambda integration |
 | `config/` | Example workload registration with semantic route groups and evidence limits |
 | `simulator/` | Capped live smoke traffic and offline scenario fixtures |
 | `scripts/` | Deployment, app packaging, storefront publishing, and telemetry commands |
 | `demo_store/` | Antigravity’s standalone storefront and API |
-| `dashboard/` | Operator UI with saved telemetry aggregates and incident fixtures |
+| `dashboard/` | Operator UI with saved telemetry aggregates, incident evaluation fixtures, mock response lifecycle, and an Operator API client |
 
 ## Local setup
 
-Install Git, Python 3.12, and Node.js 22 with npm. Clone the private repository using your own GitHub access. The commands below use PowerShell and start at the repository root. The local demo uses SQLite and saved fixtures and needs no AWS credentials.
+Install Git, Python 3.12, and Node.js 22 with npm. Clone the private repository using your own GitHub access. The commands below use PowerShell and start at the repository root. Check that `python --version` reports 3.12 before creating the virtual environment. The local demo uses SQLite and saved fixtures and needs no AWS credentials.
 
 ```powershell
 python -m venv .venv
@@ -22,7 +22,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m scripts.investigate evaluate
 ```
 
-The evaluation command prints six synthetic scenario results using the rules fallback. To run the interactive demo, open three terminals at the repository root.
+The evaluation command prints six synthetic scenario results using the rules-based Analyst. To run both synthetic suites with an isolated cache probe, use `.\.venv\Scripts\python.exe -m scripts.investigate evaluate-refinement --probe-local-cache`. To run the interactive demo, open three terminals at the repository root.
 
 **Store API**
 
@@ -55,7 +55,34 @@ npm ci
 npm run dev
 ```
 
-Open the [dashboard](http://localhost:5174). Its default view uses checked-in telemetry aggregates and synthetic incident results. See the [dashboard guide](dashboard/README.md) for local artifact import and the optional read-only API connection.
+Open the [dashboard](http://localhost:5174). Switch between the P1.8 sandbox results, the six isolated P1.9–P1.11 lifecycle cases, and the P1.6/P1.7 baseline. The built-in views load checked-in JSON and work on a fresh clone. See the [dashboard guide](dashboard/README.md) for import and the Operator API contract.
+
+## Verify a clean checkout
+
+Run these checks after installing the Python requirements. `npm ci` installs from each committed lockfile. Each UI build writes to its own ignored `dist/` directory.
+
+```powershell
+Push-Location dashboard
+npm ci
+npm test
+npm run build
+Pop-Location
+
+Push-Location demo_store/frontend
+npm ci
+npm run build
+Pop-Location
+
+Push-Location demo_store/backend
+..\..\.venv\Scripts\python.exe -m unittest discover -s tests
+Pop-Location
+```
+
+## Remaining integration
+
+- **P1.12** wires durable orchestration, authenticated approval callbacks, expiry and pause handling, and scheduled verification and rollback.
+- **P1.13** connects the standalone dashboard to the authenticated Operator API, sign-in, and hosting. The checked-in client exercises that contract only in local tests today.
+- **P1.14** verifies the complete workflow against the owned AWS demo workload, including observed mitigation effects and rollback.
 
 ## Collaborate safely
 
@@ -69,7 +96,7 @@ Coordinate deployment with the integration owner before running these commands a
 
 Use the existing `winterhack` login profile. Confirm Sydney (`ap-southeast-2`) in AWS Settings under **View all projects → Overview → Additional Info → Region**. Check credits under **AWS Settings → Billing**. [AWS Settings](https://settings.aws.com/)
 
-From the repository root in PowerShell, with Python 3.10+ and Node.js 22 installed:
+From the repository root in PowerShell, with Python 3.12 and Node.js 22 installed:
 
 ```powershell
 python -m venv .venv

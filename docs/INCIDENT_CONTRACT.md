@@ -1,6 +1,6 @@
 # Frostwatch incident and mitigation contract
 
-Version 1 covers P1.5–P1.8. The CLI emits one JSON object per observation minute. It is the local producer for the Antigravity dashboard handoff. The command does not serve an HTTP API.
+Version 1 covers P1.5–P1.11. The investigation CLI emits one JSON object per observation minute. The response worker can augment that incident after a trusted backend selects a candidate. The CLI and worker have no HTTP routes.
 
 ## Watcher result
 
@@ -19,7 +19,7 @@ The baseline is the preceding five complete UTC minutes, using the median of eac
 | `incident_id`, `workload_id` | Stable UUID for a workload and observation window end, and registered workload identifier. |
 | `opened_at` | UTC creation timestamp. Replay observation timestamps still come from the input. |
 | `observation_window`, `baseline_window` | Objects with ISO 8601 UTC `start` and exclusive `end`. |
-| `state` | `PLANNED` when there is a change candidate, otherwise `OBSERVED`. |
+| `state` | The investigation producer emits `PLANNED` for change drafts and `OBSERVED` otherwise. A response record can additionally use the lifecycle states below. |
 | `primary_type` | `bot_flood`, `scraping`, `slow_database`, `genuine_surge`, `mixed`, or `unknown`. |
 | `confidence`, `severity`, `summary` | Confidence in [0,1], uncalibrated. Severity is `low`, `medium`, or `high`. Render the summary as plain text. |
 | `hypotheses` | Array of objects with `type`, `assessment` (`supported`, `possible`, or `contradicted`), `reason`, and `evidence_refs`. Mixed Bedrock findings require two supported hypotheses. The rules fallback may offer zero or more tentative hypotheses. |
@@ -45,7 +45,7 @@ The Bedrock agent sees an allowlisted numeric evidence projection through a fixe
 | `requires_approval` | True for change candidates, false for observe. |
 | `rationale`, `expected_signal`, `evidence_refs` | Plain text and references to incident evidence blocks. |
 
-Display candidates as drafts. A sandbox result adds evidence to the candidate. Policy decisions, approval controls, apply status, and rollback evidence arrive in later batches.
+Display candidates as drafts. Present sandbox predictions independently of policy and execution evidence.
 
 ## Sandbox result
 
@@ -64,6 +64,34 @@ Rate replay approximates one-minute WAF limits. Its legitimate proxy uses succes
 Rate estimates may also include `scoped_legitimate_proxy_n` and `scoped_legitimate_proxy_disruption_fraction`. The latter is null when there are no legitimate proxies in the candidate's route group. The safety screen uses the scoped denominator so unaffected shoppers elsewhere do not dilute estimated disruption.
 
 Cache impact counts potentially avoided live reads in the sample. It does not forecast end-to-end latency. The live CLI does not supply a cache probe. A production integration must inject recent read-only probe metadata bound to the registered workload and fallback capability. Local probe data is insufficient for a deployed cache candidate.
+
+## Policy and response lifecycle
+
+The following optional fields match the dashboard's existing extension points. `rollback` and `incident_report` are additional fields the dashboard can consume when available. The Watcher envelope, existing incident fields, `sandbox_results`, and `schema_version: 1` retain their existing meanings. A plain investigation record omits the response fields.
+
+| Field | Contract |
+|---|---|
+| `selected_action` | Selected proposal's `action_id`. This worker handles one selected action per incident and one active mutation per workload. |
+| `policy` | `decision` is `RequestApproval` or `Forbid`. `allowed` means eligible for approval. `reasons` contains machine-readable denial codes. `cedar_policy_version` is the policy hash when Cedar evaluation applies. Eligible records carry `proposal_digest` and an ISO UTC `expires_at`. |
+| `approval` | `status` is `pending`, `approved`, `rejected`, or `expired`. Includes `proposal_digest` and `expires_at`. Recorded decisions add `decided_by` and `decided_at` from the authenticated operator boundary. |
+| `execution` | `status` is `applying`, `submitted`, `confirmed`, `denied`, `apply_uncertain`, or `restored`. `submitted` means the target acknowledged the write. `applied_actions` entries contain `action_id`, logical `target_ref`, `applied_at`, the mitigation `expires_at`, and opaque `snapshot_id`. `rollback_snapshot_available` signals private storage of prior state. |
+| `verification` | `status` is `waiting`, `recovered`, `regression`, or `failed`. May include `summary`, `verified_at`, `rollback_triggered`, and `rollback_verified`. `before_after` contains `before` and a nullable `after` measurement. A recovery stays recorded if the mitigation subsequently expires and rolls back. |
+| `rollback` | `status` is `pending`, `restored`, or `failed`. Includes the trigger `reason` and `started_at`. May include `confirm_after`, `verified_at`, or an error class. Restoration checks the owned configuration. Verification of traffic recovery is recorded independently. |
+| `audit_events` | Ordered records containing UTC `timestamp`, `state`, `actor`, and plain-text `message`. |
+| `incident_report` | Deterministic summary of current `state`, `summary`, `action_id`, and the latest `verification` and `rollback`. |
+
+Policy uses the static action catalogue, route guard, supported sandbox result, recent evidence, and Cedar. The approval digest binds canonical proposal and sandbox data, the private target binding and version, workload registration, pre-apply measurements, policy revision, and expiry. The worker rechecks approval, policy, pause, expiry, and target version before applying. AWS evidence must originate from the registered WAF and REST stage in the trusted collector. Imported captures and synthetic client grouping cannot authorize a live change.
+
+`PENDING_APPROVAL` remains the state between a recorded approval and the apply call. Use `approval.status` to distinguish those steps. Apply records `APPLYING` before the write and `VERIFYING` once acknowledged. A healthy measured recovery emits `RESOLVED` while TTL cleanup remains scheduled. Rejection or expiry before apply has no mutation. Failed or interrupted execution, regressions, insufficient evidence by the deadline, and TTL expiry enter `ROLLING_BACK`. Successful restoration emits `ROLLED_BACK`. Ownership conflicts or unconfirmed restoration emit `NEEDS_REVIEW` and retain the workload reservation and snapshot for investigation.
+
+Measurement windows are complete UTC minutes with `start`, `end`, `collected_at`, `source` (`isolated` or `owned_cloudwatch`), opaque `target_binding`, and `complete`. `scope` binds the route and `owned_rule` names the exact WAF rule being measured, when applicable. Counts include scoped requests, app requests and 5xx, suspicious app proxy requests (nullable), owned-rule WAF blocks, successful fresh cached reads, and controlled shopper probe attempts and successes. `scoped_p95_ms` is nullable. Keep all fixture/mocked displays labeled with their fixture provenance. A result marked `owned_cloudwatch` is reserved for actual measurements when deployed.
+
+### Backend handoff
+
+- The trusted backend selects an action from its stored incident and calls `Response.prepare` with the observed pre-change minute. Use the resulting projection or `Response.get` for incident reads. Keep private journal records and snapshots server-side.
+- A future authenticated operator boundary calls `Response.decide` using the stored incident ID, submitted digest, and authenticated operator identity. Treat digest and incident ID as the external decision inputs. The endpoint must derive all parameters, policy data, target bindings, and evidence from trusted server-side records.
+- The worker calls `apply` once approved and drives `tick` for every active record, including resolved records until TTL cleanup. Use `Response.measurement_inputs` for the post-apply collector's persisted scope, target binding, owned rule, and cache age limit. Supply probe outcomes from the same target and window. `rollback` reconciles a previously approved owned change even when applies are paused. Before enabling live writes, provide durable cleanup scheduling and the registered cache probe.
+- Continue rendering absent response fields as unavailable. Render sandbox estimates, execution acknowledgment, measured recovery, and confirmed restoration as distinct signals.
 
 ## Run locally
 

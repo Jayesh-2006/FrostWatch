@@ -1,0 +1,2481 @@
+[
+  {
+    "scenario": "pending_approval",
+    "decision": "anomaly",
+    "incident": {
+      "analysis_error": null,
+      "analysis_source": "bedrock",
+      "baseline_window": {
+        "end": "2026-12-17T11:59:00+00:00",
+        "start": "2026-12-17T11:54:00+00:00"
+      },
+      "confidence": 0.85,
+      "coverage": {
+        "acl_binding": "c0a0a70aaac7d1d091ad8b942522f16e0bfece24551c2bdfc3163fd1b9ce7eca",
+        "app": {
+          "truncated": false
+        },
+        "app_missing_request_id": 0,
+        "app_without_waf_match": 0,
+        "joined_app_waf": 30,
+        "late_events_possible": true,
+        "source": "owned_cloudwatch",
+        "waf": {
+          "available": true
+        },
+        "waf_missing_request_id": 0,
+        "waf_without_app_match": 0
+      },
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 0,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "evidence_refs": [
+        "traffic",
+        "login"
+      ],
+      "hypotheses": [
+        {
+          "assessment": "supported",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "reason": "Observed scoped threshold breach.",
+          "type": "bot_flood"
+        }
+      ],
+      "incident_id": "mock-p110-pending-approval",
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "model_usage": {
+        "evidence_reads": 1,
+        "inputTokens": 3800,
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "outputTokens": 510
+      },
+      "observation_window": {
+        "end": "2026-12-17T12:00:00+00:00",
+        "start": "2026-12-17T11:59:00+00:00"
+      },
+      "opened_at": "2026-12-17T12:00:00+00:00",
+      "primary_type": "bot_flood",
+      "proposed_actions": [
+        {
+          "action_id": "mock-p110-pending-approval:observe",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Compare traffic and health in the next window.",
+          "parameters": {},
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "requires_approval": false,
+          "reversible": true,
+          "route_group": null,
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 0,
+          "type": "observe"
+        },
+        {
+          "action_id": "mock-p110-pending-approval:rate_login",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Suspicious rate drops or catalog p95 latency improves without shopper impact.",
+          "parameters": {
+            "aggregation": "source_ip",
+            "requests_per_minute": 10
+          },
+          "rationale": "Scoped mitigation candidate matching observed anomaly.",
+          "requires_approval": true,
+          "reversible": true,
+          "route_group": "login",
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 300,
+          "type": "waf_rate_limit"
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "mock-p110-pending-approval:observe",
+          "cache_observation": null,
+          "coverage": {
+            "observed_requests": 30,
+            "sample_n": 30
+          },
+          "estimate": null,
+          "kind": "prediction",
+          "method": "none",
+          "reason": "no_workload_change",
+          "status": "observe",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        },
+        {
+          "action_id": "mock-p110-pending-approval:rate_login",
+          "cache_observation": null,
+          "coverage": {
+            "observed_minute_samples": 25,
+            "observed_requests": 30,
+            "rate_key_source": "waf_observed_ip",
+            "sample_n": 30,
+            "scoped_samples": 25,
+            "scoped_samples_with_key": 25
+          },
+          "estimate": {
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "legitimate_proxy_n": 10,
+            "scoped_legitimate_proxy_disruption_fraction": 0.0,
+            "scoped_legitimate_proxy_n": 5,
+            "suspicious_proxy_n": 20,
+            "suspicious_proxy_reduced": 18,
+            "suspicious_proxy_reduction_fraction": 0.9,
+            "unknown_affected": 0,
+            "unknown_n": 0,
+            "would_limit_total": 18
+          },
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "status": "supported",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "severity": "high",
+      "state": "PENDING_APPROVAL",
+      "summary": "Isolated P1.9-P1.11 lifecycle replay (mock-p110-pending-approval) with mocked target adapter.",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "workload_id": "frosty-finds",
+      "selected_action": "mock-p110-pending-approval:rate_login",
+      "audit_events": [
+        {
+          "timestamp": "2026-12-17T12:01:02+00:00",
+          "state": "PENDING_APPROVAL",
+          "actor": "frostwatch",
+          "message": "Exact sandboxed action awaiting operator decision."
+        }
+      ],
+      "policy": {
+        "decision": "RequestApproval",
+        "allowed": true,
+        "cedar_policy_version": "549564d7a3bd4d829603d595a5fb57fb38d790e7b25fef8b663f79fa49a2820b",
+        "reasons": [],
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "5310326a44a36b96826d8ba1c63958b8dd0908da8f11df0faeb4fc3713119d02"
+      },
+      "approval": {
+        "status": "pending",
+        "proposal_digest": "5310326a44a36b96826d8ba1c63958b8dd0908da8f11df0faeb4fc3713119d02",
+        "expires_at": "2026-12-17T12:04:02+00:00"
+      },
+      "incident_report": {
+        "state": "PENDING_APPROVAL",
+        "summary": "Exact sandboxed action awaiting operator decision.",
+        "action_id": "mock-p110-pending-approval:rate_login",
+        "verification": null,
+        "rollback": null
+      }
+    }
+  },
+  {
+    "scenario": "expired_approval",
+    "decision": "anomaly",
+    "incident": {
+      "analysis_error": null,
+      "analysis_source": "bedrock",
+      "approval": {
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "7ce15608a58188c24c751e4bda4126c396d85d0c0be176028a40677deee79dd4",
+        "status": "expired"
+      },
+      "audit_events": [
+        {
+          "actor": "frostwatch",
+          "message": "Exact sandboxed action awaiting operator decision.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "timestamp": "2026-12-17T12:05:02+00:00",
+          "state": "EXPIRED",
+          "actor": "frostwatch",
+          "message": "Operator decision window expired."
+        }
+      ],
+      "baseline_window": {
+        "end": "2026-12-17T11:59:00+00:00",
+        "start": "2026-12-17T11:54:00+00:00"
+      },
+      "confidence": 0.85,
+      "coverage": {
+        "acl_binding": "c0a0a70aaac7d1d091ad8b942522f16e0bfece24551c2bdfc3163fd1b9ce7eca",
+        "app": {
+          "truncated": false
+        },
+        "app_missing_request_id": 0,
+        "app_without_waf_match": 0,
+        "joined_app_waf": 30,
+        "late_events_possible": true,
+        "source": "owned_cloudwatch",
+        "waf": {
+          "available": true
+        },
+        "waf_missing_request_id": 0,
+        "waf_without_app_match": 0
+      },
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 0,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "evidence_refs": [
+        "traffic",
+        "login"
+      ],
+      "hypotheses": [
+        {
+          "assessment": "supported",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "reason": "Observed scoped threshold breach.",
+          "type": "bot_flood"
+        }
+      ],
+      "incident_id": "mock-p110-expired-approval",
+      "incident_report": {
+        "state": "EXPIRED",
+        "summary": "Operator decision window expired.",
+        "action_id": "mock-p110-expired-approval:rate_login",
+        "verification": null,
+        "rollback": null
+      },
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "model_usage": {
+        "evidence_reads": 1,
+        "inputTokens": 3800,
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "outputTokens": 510
+      },
+      "observation_window": {
+        "end": "2026-12-17T12:00:00+00:00",
+        "start": "2026-12-17T11:59:00+00:00"
+      },
+      "opened_at": "2026-12-17T12:00:00+00:00",
+      "policy": {
+        "allowed": true,
+        "cedar_policy_version": "549564d7a3bd4d829603d595a5fb57fb38d790e7b25fef8b663f79fa49a2820b",
+        "decision": "RequestApproval",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "7ce15608a58188c24c751e4bda4126c396d85d0c0be176028a40677deee79dd4",
+        "reasons": []
+      },
+      "primary_type": "bot_flood",
+      "proposed_actions": [
+        {
+          "action_id": "mock-p110-expired-approval:observe",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Compare traffic and health in the next window.",
+          "parameters": {},
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "requires_approval": false,
+          "reversible": true,
+          "route_group": null,
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 0,
+          "type": "observe"
+        },
+        {
+          "action_id": "mock-p110-expired-approval:rate_login",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Suspicious rate drops or catalog p95 latency improves without shopper impact.",
+          "parameters": {
+            "aggregation": "source_ip",
+            "requests_per_minute": 10
+          },
+          "rationale": "Scoped mitigation candidate matching observed anomaly.",
+          "requires_approval": true,
+          "reversible": true,
+          "route_group": "login",
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 300,
+          "type": "waf_rate_limit"
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "mock-p110-expired-approval:observe",
+          "cache_observation": null,
+          "coverage": {
+            "observed_requests": 30,
+            "sample_n": 30
+          },
+          "estimate": null,
+          "kind": "prediction",
+          "method": "none",
+          "reason": "no_workload_change",
+          "status": "observe",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        },
+        {
+          "action_id": "mock-p110-expired-approval:rate_login",
+          "cache_observation": null,
+          "coverage": {
+            "observed_minute_samples": 25,
+            "observed_requests": 30,
+            "rate_key_source": "waf_observed_ip",
+            "sample_n": 30,
+            "scoped_samples": 25,
+            "scoped_samples_with_key": 25
+          },
+          "estimate": {
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "legitimate_proxy_n": 10,
+            "scoped_legitimate_proxy_disruption_fraction": 0.0,
+            "scoped_legitimate_proxy_n": 5,
+            "suspicious_proxy_n": 20,
+            "suspicious_proxy_reduced": 18,
+            "suspicious_proxy_reduction_fraction": 0.9,
+            "unknown_affected": 0,
+            "unknown_n": 0,
+            "would_limit_total": 18
+          },
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "status": "supported",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "selected_action": "mock-p110-expired-approval:rate_login",
+      "severity": "high",
+      "state": "EXPIRED",
+      "summary": "Isolated P1.9-P1.11 lifecycle replay (mock-p110-expired-approval) with mocked target adapter.",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "workload_id": "frosty-finds"
+    }
+  },
+  {
+    "scenario": "policy_rejected",
+    "decision": "anomaly",
+    "incident": {
+      "analysis_error": null,
+      "analysis_source": "bedrock",
+      "baseline_window": {
+        "end": "2026-12-17T11:59:00+00:00",
+        "start": "2026-12-17T11:54:00+00:00"
+      },
+      "confidence": 0.85,
+      "coverage": {
+        "acl_binding": "c0a0a70aaac7d1d091ad8b942522f16e0bfece24551c2bdfc3163fd1b9ce7eca",
+        "app": {
+          "truncated": false
+        },
+        "app_missing_request_id": 0,
+        "app_without_waf_match": 0,
+        "joined_app_waf": 0,
+        "late_events_possible": true,
+        "source": "offline_fixture",
+        "waf": {
+          "available": false
+        },
+        "waf_missing_request_id": 0,
+        "waf_without_app_match": 0
+      },
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 0,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "evidence_refs": [
+        "traffic",
+        "login"
+      ],
+      "hypotheses": [
+        {
+          "assessment": "supported",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "reason": "Observed scoped threshold breach.",
+          "type": "bot_flood"
+        }
+      ],
+      "incident_id": "mock-p109-policy-rejected",
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "model_usage": {
+        "evidence_reads": 1,
+        "inputTokens": 3800,
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "outputTokens": 510
+      },
+      "observation_window": {
+        "end": "2026-12-17T12:00:00+00:00",
+        "start": "2026-12-17T11:59:00+00:00"
+      },
+      "opened_at": "2026-12-17T12:00:00+00:00",
+      "primary_type": "bot_flood",
+      "proposed_actions": [
+        {
+          "action_id": "mock-p109-policy-rejected:observe",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Compare traffic and health in the next window.",
+          "parameters": {},
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "requires_approval": false,
+          "reversible": true,
+          "route_group": null,
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 0,
+          "type": "observe"
+        },
+        {
+          "action_id": "mock-p109-policy-rejected:rate_login",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Suspicious rate drops or catalog p95 latency improves without shopper impact.",
+          "parameters": {
+            "aggregation": "source_ip",
+            "requests_per_minute": 10
+          },
+          "rationale": "Scoped mitigation candidate matching observed anomaly.",
+          "requires_approval": true,
+          "reversible": true,
+          "route_group": "login",
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 300,
+          "type": "waf_rate_limit"
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "mock-p109-policy-rejected:observe",
+          "cache_observation": null,
+          "coverage": {
+            "observed_requests": 30,
+            "sample_n": 30
+          },
+          "estimate": null,
+          "kind": "prediction",
+          "method": "none",
+          "reason": "no_workload_change",
+          "status": "observe",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        },
+        {
+          "action_id": "mock-p109-policy-rejected:rate_login",
+          "cache_observation": null,
+          "coverage": {
+            "observed_minute_samples": 25,
+            "observed_requests": 30,
+            "rate_key_source": "waf_observed_ip",
+            "sample_n": 30,
+            "scoped_samples": 25,
+            "scoped_samples_with_key": 25
+          },
+          "estimate": {
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "legitimate_proxy_n": 10,
+            "scoped_legitimate_proxy_disruption_fraction": 0.0,
+            "scoped_legitimate_proxy_n": 5,
+            "suspicious_proxy_n": 20,
+            "suspicious_proxy_reduced": 18,
+            "suspicious_proxy_reduction_fraction": 0.9,
+            "unknown_affected": 0,
+            "unknown_n": 0,
+            "would_limit_total": 18
+          },
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "status": "supported",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "severity": "high",
+      "state": "REJECTED",
+      "summary": "Isolated P1.9-P1.11 lifecycle replay (mock-p109-policy-rejected) with mocked target adapter.",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "workload_id": "frosty-finds",
+      "selected_action": "mock-p109-policy-rejected:rate_login",
+      "audit_events": [
+        {
+          "timestamp": "2026-12-17T12:01:02+00:00",
+          "state": "REJECTED",
+          "actor": "frostwatch",
+          "message": "untrusted_live_evidence"
+        }
+      ],
+      "policy": {
+        "decision": "Forbid",
+        "allowed": false,
+        "cedar_policy_version": "549564d7a3bd4d829603d595a5fb57fb38d790e7b25fef8b663f79fa49a2820b",
+        "reasons": [
+          "untrusted_live_evidence"
+        ]
+      },
+      "incident_report": {
+        "state": "REJECTED",
+        "summary": "untrusted_live_evidence",
+        "action_id": "mock-p109-policy-rejected:rate_login",
+        "verification": null,
+        "rollback": null
+      }
+    }
+  },
+  {
+    "scenario": "waf_resolved",
+    "decision": "anomaly",
+    "incident": {
+      "analysis_error": null,
+      "analysis_source": "bedrock",
+      "approval": {
+        "decided_at": "2026-12-17T12:01:02+00:00",
+        "decided_by": "operator@example",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "81949e306f095a840e1b7c73cdedc86338a21d41b291a82d7b73ea0256a08ab4",
+        "status": "approved"
+      },
+      "audit_events": [
+        {
+          "actor": "frostwatch",
+          "message": "Exact sandboxed action awaiting operator decision.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "operator@example",
+          "message": "Operator approved the exact action.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "Rollback snapshot committed before mutation.",
+          "state": "APPLYING",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "Target accepted mutation. Waiting for post-apply evidence.",
+          "state": "VERIFYING",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "timestamp": "2026-12-17T12:04:05+00:00",
+          "state": "RESOLVED",
+          "actor": "frostwatch",
+          "message": "owned_rule_blocked_and_suspicious_app_traffic_fell"
+        }
+      ],
+      "baseline_window": {
+        "end": "2026-12-17T11:59:00+00:00",
+        "start": "2026-12-17T11:54:00+00:00"
+      },
+      "confidence": 0.85,
+      "coverage": {
+        "acl_binding": "c0a0a70aaac7d1d091ad8b942522f16e0bfece24551c2bdfc3163fd1b9ce7eca",
+        "app": {
+          "truncated": false
+        },
+        "app_missing_request_id": 0,
+        "app_without_waf_match": 0,
+        "joined_app_waf": 30,
+        "late_events_possible": true,
+        "source": "owned_cloudwatch",
+        "waf": {
+          "available": true
+        },
+        "waf_missing_request_id": 0,
+        "waf_without_app_match": 0
+      },
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 0,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "evidence_refs": [
+        "traffic",
+        "login"
+      ],
+      "execution": {
+        "applied_actions": [
+          {
+            "action_id": "mock-p111-waf-resolved:rate_login",
+            "applied_at": "2026-12-17T12:01:02+00:00",
+            "expires_at": "2026-12-17T12:06:02+00:00",
+            "snapshot_id": "f2791f42ed608e90be51d09e9970b38e52c86e0f920373fd9f3b25fc73914d3c",
+            "target_ref": "frosty-finds"
+          }
+        ],
+        "rollback_snapshot_available": true,
+        "status": "confirmed"
+      },
+      "hypotheses": [
+        {
+          "assessment": "supported",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "reason": "Observed scoped threshold breach.",
+          "type": "bot_flood"
+        }
+      ],
+      "incident_id": "mock-p111-waf-resolved",
+      "incident_report": {
+        "state": "RESOLVED",
+        "summary": "owned_rule_blocked_and_suspicious_app_traffic_fell",
+        "action_id": "mock-p111-waf-resolved:rate_login",
+        "verification": {
+          "before_after": {
+            "after": {
+              "start": "2026-12-17T12:03:00+00:00",
+              "end": "2026-12-17T12:04:00+00:00",
+              "collected_at": "2026-12-17T12:04:05+00:00",
+              "source": "owned_cloudwatch",
+              "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7",
+              "complete": true,
+              "scoped_requests": 25,
+              "app_requests": 30,
+              "app_5xx": 0,
+              "suspicious_requests": 4,
+              "owned_rule_blocks": 16,
+              "cached_reads": 0,
+              "scoped_p95_ms": 26.0,
+              "shopper_probes": 4,
+              "successful_shopper_probes": 4,
+              "scope": "login",
+              "owned_rule": "frostwatch-bce0446e6346e5033f267b86763b872a"
+            },
+            "before": {
+              "app_5xx": 0,
+              "app_requests": 30,
+              "cached_reads": 0,
+              "collected_at": "2026-12-17T12:01:02+00:00",
+              "complete": true,
+              "end": "2026-12-17T12:00:00+00:00",
+              "owned_rule": null,
+              "owned_rule_blocks": 0,
+              "scope": "login",
+              "scoped_p95_ms": 350.0,
+              "scoped_requests": 25,
+              "shopper_probes": 4,
+              "source": "owned_cloudwatch",
+              "start": "2026-12-17T11:59:00+00:00",
+              "successful_shopper_probes": 4,
+              "suspicious_requests": 20,
+              "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7"
+            }
+          },
+          "status": "recovered",
+          "summary": "owned_rule_blocked_and_suspicious_app_traffic_fell",
+          "verified_at": "2026-12-17T12:04:05+00:00"
+        },
+        "rollback": null
+      },
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "model_usage": {
+        "evidence_reads": 1,
+        "inputTokens": 3800,
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "outputTokens": 510
+      },
+      "observation_window": {
+        "end": "2026-12-17T12:00:00+00:00",
+        "start": "2026-12-17T11:59:00+00:00"
+      },
+      "opened_at": "2026-12-17T12:00:00+00:00",
+      "policy": {
+        "allowed": true,
+        "cedar_policy_version": "549564d7a3bd4d829603d595a5fb57fb38d790e7b25fef8b663f79fa49a2820b",
+        "decision": "RequestApproval",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "81949e306f095a840e1b7c73cdedc86338a21d41b291a82d7b73ea0256a08ab4",
+        "reasons": []
+      },
+      "primary_type": "bot_flood",
+      "proposed_actions": [
+        {
+          "action_id": "mock-p111-waf-resolved:observe",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Compare traffic and health in the next window.",
+          "parameters": {},
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "requires_approval": false,
+          "reversible": true,
+          "route_group": null,
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 0,
+          "type": "observe"
+        },
+        {
+          "action_id": "mock-p111-waf-resolved:rate_login",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Suspicious rate drops or catalog p95 latency improves without shopper impact.",
+          "parameters": {
+            "aggregation": "source_ip",
+            "requests_per_minute": 10
+          },
+          "rationale": "Scoped mitigation candidate matching observed anomaly.",
+          "requires_approval": true,
+          "reversible": true,
+          "route_group": "login",
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 300,
+          "type": "waf_rate_limit"
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "mock-p111-waf-resolved:observe",
+          "cache_observation": null,
+          "coverage": {
+            "observed_requests": 30,
+            "sample_n": 30
+          },
+          "estimate": null,
+          "kind": "prediction",
+          "method": "none",
+          "reason": "no_workload_change",
+          "status": "observe",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        },
+        {
+          "action_id": "mock-p111-waf-resolved:rate_login",
+          "cache_observation": null,
+          "coverage": {
+            "observed_minute_samples": 25,
+            "observed_requests": 30,
+            "rate_key_source": "waf_observed_ip",
+            "sample_n": 30,
+            "scoped_samples": 25,
+            "scoped_samples_with_key": 25
+          },
+          "estimate": {
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "legitimate_proxy_n": 10,
+            "scoped_legitimate_proxy_disruption_fraction": 0.0,
+            "scoped_legitimate_proxy_n": 5,
+            "suspicious_proxy_n": 20,
+            "suspicious_proxy_reduced": 18,
+            "suspicious_proxy_reduction_fraction": 0.9,
+            "unknown_affected": 0,
+            "unknown_n": 0,
+            "would_limit_total": 18
+          },
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "status": "supported",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "selected_action": "mock-p111-waf-resolved:rate_login",
+      "severity": "high",
+      "state": "RESOLVED",
+      "summary": "Isolated P1.9-P1.11 lifecycle replay (mock-p111-waf-resolved) with mocked target adapter.",
+      "verification": {
+        "before_after": {
+          "after": {
+            "start": "2026-12-17T12:03:00+00:00",
+            "end": "2026-12-17T12:04:00+00:00",
+            "collected_at": "2026-12-17T12:04:05+00:00",
+            "source": "owned_cloudwatch",
+            "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7",
+            "complete": true,
+            "scoped_requests": 25,
+            "app_requests": 30,
+            "app_5xx": 0,
+            "suspicious_requests": 4,
+            "owned_rule_blocks": 16,
+            "cached_reads": 0,
+            "scoped_p95_ms": 26.0,
+            "shopper_probes": 4,
+            "successful_shopper_probes": 4,
+            "scope": "login",
+            "owned_rule": "frostwatch-bce0446e6346e5033f267b86763b872a"
+          },
+          "before": {
+            "app_5xx": 0,
+            "app_requests": 30,
+            "cached_reads": 0,
+            "collected_at": "2026-12-17T12:01:02+00:00",
+            "complete": true,
+            "end": "2026-12-17T12:00:00+00:00",
+            "owned_rule": null,
+            "owned_rule_blocks": 0,
+            "scope": "login",
+            "scoped_p95_ms": 350.0,
+            "scoped_requests": 25,
+            "shopper_probes": 4,
+            "source": "owned_cloudwatch",
+            "start": "2026-12-17T11:59:00+00:00",
+            "successful_shopper_probes": 4,
+            "suspicious_requests": 20,
+            "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7"
+          }
+        },
+        "status": "recovered",
+        "summary": "owned_rule_blocked_and_suspicious_app_traffic_fell",
+        "verified_at": "2026-12-17T12:04:05+00:00"
+      },
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "workload_id": "frosty-finds"
+    }
+  },
+  {
+    "scenario": "regression_rolled_back",
+    "decision": "anomaly",
+    "incident": {
+      "analysis_error": null,
+      "analysis_source": "bedrock",
+      "approval": {
+        "decided_at": "2026-12-17T12:01:02+00:00",
+        "decided_by": "operator@example",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "34b9571f8ba2f7a2abad232cda4f2ab810a8242a6da50c759b732631ec81d9f6",
+        "status": "approved"
+      },
+      "audit_events": [
+        {
+          "actor": "frostwatch",
+          "message": "Exact sandboxed action awaiting operator decision.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "operator@example",
+          "message": "Operator approved the exact action.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "Rollback snapshot committed before mutation.",
+          "state": "APPLYING",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "Target accepted mutation. Waiting for post-apply evidence.",
+          "state": "VERIFYING",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "shopper_probe_or_app_health_regression",
+          "state": "ROLLING_BACK",
+          "timestamp": "2026-12-17T12:04:05+00:00"
+        },
+        {
+          "timestamp": "2026-12-17T12:05:06+00:00",
+          "state": "ROLLED_BACK",
+          "actor": "frostwatch",
+          "message": "Owned target configuration restored and checked."
+        }
+      ],
+      "baseline_window": {
+        "end": "2026-12-17T11:59:00+00:00",
+        "start": "2026-12-17T11:54:00+00:00"
+      },
+      "confidence": 0.85,
+      "coverage": {
+        "acl_binding": "c0a0a70aaac7d1d091ad8b942522f16e0bfece24551c2bdfc3163fd1b9ce7eca",
+        "app": {
+          "truncated": false
+        },
+        "app_missing_request_id": 0,
+        "app_without_waf_match": 0,
+        "joined_app_waf": 30,
+        "late_events_possible": true,
+        "source": "owned_cloudwatch",
+        "waf": {
+          "available": true
+        },
+        "waf_missing_request_id": 0,
+        "waf_without_app_match": 0
+      },
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 34.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 18.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": 0.8,
+              "login_failures": 20,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 25,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 0,
+              "requests_from_failed_login_clients": 20,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "evidence_refs": [
+        "traffic",
+        "login"
+      ],
+      "execution": {
+        "applied_actions": [
+          {
+            "action_id": "mock-p111-shopper-regression:rate_login",
+            "applied_at": "2026-12-17T12:01:02+00:00",
+            "expires_at": "2026-12-17T12:06:02+00:00",
+            "snapshot_id": "916e8f6d87373975008f1395a7598562d6f04603aa555be30bb951371ede80f4",
+            "target_ref": "frosty-finds"
+          }
+        ],
+        "rollback_snapshot_available": true,
+        "status": "restored"
+      },
+      "hypotheses": [
+        {
+          "assessment": "supported",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "reason": "Observed scoped threshold breach.",
+          "type": "bot_flood"
+        }
+      ],
+      "incident_id": "mock-p111-shopper-regression",
+      "incident_report": {
+        "state": "ROLLED_BACK",
+        "summary": "Owned target configuration restored and checked.",
+        "action_id": "mock-p111-shopper-regression:rate_login",
+        "verification": {
+          "before_after": {
+            "after": {
+              "app_5xx": 0,
+              "app_requests": 30,
+              "cached_reads": 0,
+              "collected_at": "2026-12-17T12:04:05+00:00",
+              "complete": true,
+              "end": "2026-12-17T12:04:00+00:00",
+              "owned_rule": "frostwatch-eeefeffd596e6f6d1a73d50fe86de7c2",
+              "owned_rule_blocks": 14,
+              "scope": "login",
+              "scoped_p95_ms": 31.0,
+              "scoped_requests": 25,
+              "shopper_probes": 4,
+              "source": "owned_cloudwatch",
+              "start": "2026-12-17T12:03:00+00:00",
+              "successful_shopper_probes": 2,
+              "suspicious_requests": 6,
+              "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7"
+            },
+            "before": {
+              "app_5xx": 0,
+              "app_requests": 30,
+              "cached_reads": 0,
+              "collected_at": "2026-12-17T12:01:02+00:00",
+              "complete": true,
+              "end": "2026-12-17T12:00:00+00:00",
+              "owned_rule": null,
+              "owned_rule_blocks": 0,
+              "scope": "login",
+              "scoped_p95_ms": 350.0,
+              "scoped_requests": 25,
+              "shopper_probes": 4,
+              "source": "owned_cloudwatch",
+              "start": "2026-12-17T11:59:00+00:00",
+              "successful_shopper_probes": 4,
+              "suspicious_requests": 20,
+              "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7"
+            }
+          },
+          "rollback_triggered": true,
+          "rollback_verified": true,
+          "status": "regression",
+          "summary": "shopper_probe_or_app_health_regression",
+          "verified_at": "2026-12-17T12:04:05+00:00"
+        },
+        "rollback": {
+          "confirm_after": "2026-12-17T12:05:05+00:00",
+          "reason": "shopper_probe_or_app_health_regression",
+          "started_at": "2026-12-17T12:04:05+00:00",
+          "status": "restored",
+          "verified_at": "2026-12-17T12:05:06+00:00"
+        }
+      },
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "model_usage": {
+        "evidence_reads": 1,
+        "inputTokens": 3800,
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "outputTokens": 510
+      },
+      "observation_window": {
+        "end": "2026-12-17T12:00:00+00:00",
+        "start": "2026-12-17T11:59:00+00:00"
+      },
+      "opened_at": "2026-12-17T12:00:00+00:00",
+      "policy": {
+        "allowed": true,
+        "cedar_policy_version": "549564d7a3bd4d829603d595a5fb57fb38d790e7b25fef8b663f79fa49a2820b",
+        "decision": "RequestApproval",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "34b9571f8ba2f7a2abad232cda4f2ab810a8242a6da50c759b732631ec81d9f6",
+        "reasons": []
+      },
+      "primary_type": "bot_flood",
+      "proposed_actions": [
+        {
+          "action_id": "mock-p111-shopper-regression:observe",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Compare traffic and health in the next window.",
+          "parameters": {},
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "requires_approval": false,
+          "reversible": true,
+          "route_group": null,
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 0,
+          "type": "observe"
+        },
+        {
+          "action_id": "mock-p111-shopper-regression:rate_login",
+          "evidence_refs": [
+            "traffic",
+            "login"
+          ],
+          "expected_signal": "Suspicious rate drops or catalog p95 latency improves without shopper impact.",
+          "parameters": {
+            "aggregation": "source_ip",
+            "requests_per_minute": 10
+          },
+          "rationale": "Scoped mitigation candidate matching observed anomaly.",
+          "requires_approval": true,
+          "reversible": true,
+          "route_group": "login",
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 300,
+          "type": "waf_rate_limit"
+        }
+      ],
+      "rollback": {
+        "confirm_after": "2026-12-17T12:05:05+00:00",
+        "reason": "shopper_probe_or_app_health_regression",
+        "started_at": "2026-12-17T12:04:05+00:00",
+        "status": "restored",
+        "verified_at": "2026-12-17T12:05:06+00:00"
+      },
+      "sandbox_results": [
+        {
+          "action_id": "mock-p111-shopper-regression:observe",
+          "cache_observation": null,
+          "coverage": {
+            "observed_requests": 30,
+            "sample_n": 30
+          },
+          "estimate": null,
+          "kind": "prediction",
+          "method": "none",
+          "reason": "no_workload_change",
+          "status": "observe",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        },
+        {
+          "action_id": "mock-p111-shopper-regression:rate_login",
+          "cache_observation": null,
+          "coverage": {
+            "observed_minute_samples": 25,
+            "observed_requests": 30,
+            "rate_key_source": "waf_observed_ip",
+            "sample_n": 30,
+            "scoped_samples": 25,
+            "scoped_samples_with_key": 25
+          },
+          "estimate": {
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "legitimate_proxy_n": 10,
+            "scoped_legitimate_proxy_disruption_fraction": 0.0,
+            "scoped_legitimate_proxy_n": 5,
+            "suspicious_proxy_n": 20,
+            "suspicious_proxy_reduced": 18,
+            "suspicious_proxy_reduction_fraction": 0.9,
+            "unknown_affected": 0,
+            "unknown_n": 0,
+            "would_limit_total": 18
+          },
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "status": "supported",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "selected_action": "mock-p111-shopper-regression:rate_login",
+      "severity": "high",
+      "state": "ROLLED_BACK",
+      "summary": "Isolated P1.9-P1.11 lifecycle replay (mock-p111-shopper-regression) with mocked target adapter.",
+      "verification": {
+        "before_after": {
+          "after": {
+            "app_5xx": 0,
+            "app_requests": 30,
+            "cached_reads": 0,
+            "collected_at": "2026-12-17T12:04:05+00:00",
+            "complete": true,
+            "end": "2026-12-17T12:04:00+00:00",
+            "owned_rule": "frostwatch-eeefeffd596e6f6d1a73d50fe86de7c2",
+            "owned_rule_blocks": 14,
+            "scope": "login",
+            "scoped_p95_ms": 31.0,
+            "scoped_requests": 25,
+            "shopper_probes": 4,
+            "source": "owned_cloudwatch",
+            "start": "2026-12-17T12:03:00+00:00",
+            "successful_shopper_probes": 2,
+            "suspicious_requests": 6,
+            "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7"
+          },
+          "before": {
+            "app_5xx": 0,
+            "app_requests": 30,
+            "cached_reads": 0,
+            "collected_at": "2026-12-17T12:01:02+00:00",
+            "complete": true,
+            "end": "2026-12-17T12:00:00+00:00",
+            "owned_rule": null,
+            "owned_rule_blocks": 0,
+            "scope": "login",
+            "scoped_p95_ms": 350.0,
+            "scoped_requests": 25,
+            "shopper_probes": 4,
+            "source": "owned_cloudwatch",
+            "start": "2026-12-17T11:59:00+00:00",
+            "successful_shopper_probes": 4,
+            "suspicious_requests": 20,
+            "target_binding": "4ff1c8714376290f82e4765a4e574318d9ced1678b56b91bba5bfd05349638e7"
+          }
+        },
+        "rollback_triggered": true,
+        "rollback_verified": true,
+        "status": "regression",
+        "summary": "shopper_probe_or_app_health_regression",
+        "verified_at": "2026-12-17T12:04:05+00:00"
+      },
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "workload_id": "frosty-finds"
+    }
+  },
+  {
+    "scenario": "needs_review_drift",
+    "decision": "anomaly",
+    "incident": {
+      "analysis_error": null,
+      "analysis_source": "bedrock",
+      "approval": {
+        "decided_at": "2026-12-17T12:01:02+00:00",
+        "decided_by": "operator@example",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "bb5c23e529490b356cf72ee40e6eccfe4ee405af0605596ee1c33fff19c16fa1",
+        "status": "approved"
+      },
+      "audit_events": [
+        {
+          "actor": "frostwatch",
+          "message": "Exact sandboxed action awaiting operator decision.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "operator@example",
+          "message": "Operator approved the exact action.",
+          "state": "PENDING_APPROVAL",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "Rollback snapshot committed before mutation.",
+          "state": "APPLYING",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "actor": "frostwatch",
+          "message": "Target accepted mutation. Waiting for post-apply evidence.",
+          "state": "VERIFYING",
+          "timestamp": "2026-12-17T12:01:02+00:00"
+        },
+        {
+          "timestamp": "2026-12-17T12:01:02+00:00",
+          "state": "ROLLING_BACK",
+          "actor": "frostwatch",
+          "message": "operator_requested_restore"
+        },
+        {
+          "timestamp": "2026-12-17T12:01:02+00:00",
+          "state": "NEEDS_REVIEW",
+          "actor": "frostwatch",
+          "message": "Rollback could not confirm restoration."
+        }
+      ],
+      "baseline_window": {
+        "end": "2026-12-17T11:59:00+00:00",
+        "start": "2026-12-17T11:54:00+00:00"
+      },
+      "confidence": 0.85,
+      "coverage": {
+        "acl_binding": "c0a0a70aaac7d1d091ad8b942522f16e0bfece24551c2bdfc3163fd1b9ce7eca",
+        "app": {
+          "truncated": false
+        },
+        "app_missing_request_id": 0,
+        "app_without_waf_match": 0,
+        "joined_app_waf": 30,
+        "late_events_possible": true,
+        "source": "owned_cloudwatch",
+        "waf": {
+          "available": true
+        },
+        "waf_missing_request_id": 0,
+        "waf_without_app_match": 0
+      },
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 0,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 0,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 350.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 345.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 0,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 0,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 0,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 0,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 0,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 0,
+              "requests_from_failed_login_clients": 0,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "baseline": {
+              "app_latency_n": 30,
+              "app_p95_ms": 28.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 23.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 0,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 12,
+              "requests_from_failed_login_clients": 0,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.25,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            },
+            "current": {
+              "app_latency_n": 30,
+              "app_p95_ms": 350.0,
+              "cart_adds": 2,
+              "checkouts": 1,
+              "client_coverage": 1.0,
+              "dependency_errors": 0,
+              "dependency_latency_n": 25,
+              "dependency_p95_ms": 345.0,
+              "distinct_clients": 6,
+              "error_5xx_rate": 0.0,
+              "login_failure_rate": null,
+              "login_failures": 0,
+              "login_outcomes": 0,
+              "median_session_interval_s": 1.5,
+              "peak_requests_in_one_second": 2,
+              "requests": 30,
+              "requests_from_failed_login_clients": 0,
+              "session_interval_n": 24,
+              "share_of_app": 1.0,
+              "top_client_share": 0.6,
+              "waf_requests": 30,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "evidence_refs": [
+        "traffic",
+        "catalog"
+      ],
+      "execution": {
+        "applied_actions": [
+          {
+            "action_id": "mock-p111-needs-review:cache_catalog",
+            "applied_at": "2026-12-17T12:01:02+00:00",
+            "expires_at": "2026-12-17T12:06:02+00:00",
+            "snapshot_id": "4f3c59c1205b3fd758453e5aad36e8162851f8ee748cef6dcfe2d6c2ada3ea0c",
+            "target_ref": "frosty-finds"
+          }
+        ],
+        "rollback_snapshot_available": true,
+        "status": "submitted"
+      },
+      "hypotheses": [
+        {
+          "assessment": "supported",
+          "evidence_refs": [
+            "traffic",
+            "catalog"
+          ],
+          "reason": "Observed scoped threshold breach.",
+          "type": "slow_database"
+        }
+      ],
+      "incident_id": "mock-p111-needs-review",
+      "incident_report": {
+        "state": "NEEDS_REVIEW",
+        "summary": "Rollback could not confirm restoration.",
+        "action_id": "mock-p111-needs-review:cache_catalog",
+        "verification": {
+          "before_after": {
+            "after": null,
+            "before": {
+              "app_5xx": 0,
+              "app_requests": 30,
+              "cached_reads": 0,
+              "collected_at": "2026-12-17T12:01:02+00:00",
+              "complete": true,
+              "end": "2026-12-17T12:00:00+00:00",
+              "owned_rule": null,
+              "owned_rule_blocks": 0,
+              "scope": "catalog",
+              "scoped_p95_ms": 350.0,
+              "scoped_requests": 25,
+              "shopper_probes": 4,
+              "source": "owned_cloudwatch",
+              "start": "2026-12-17T11:59:00+00:00",
+              "successful_shopper_probes": 4,
+              "suspicious_requests": 20,
+              "target_binding": "b52426e034b6165cef4b671272c8ae8518d5fce9a37c815e1b95813eb59c8c87"
+            }
+          },
+          "status": "failed",
+          "summary": "operator_requested_restore",
+          "rollback_triggered": true,
+          "rollback_verified": false
+        },
+        "rollback": {
+          "status": "failed",
+          "reason": "operator_requested_restore",
+          "started_at": "2026-12-17T12:01:02+00:00",
+          "error": "ValueError"
+        }
+      },
+      "initial_hypotheses": [
+        "slow_database"
+      ],
+      "model_usage": {
+        "evidence_reads": 1,
+        "inputTokens": 3800,
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "outputTokens": 510
+      },
+      "observation_window": {
+        "end": "2026-12-17T12:00:00+00:00",
+        "start": "2026-12-17T11:59:00+00:00"
+      },
+      "opened_at": "2026-12-17T12:00:00+00:00",
+      "policy": {
+        "allowed": true,
+        "cedar_policy_version": "549564d7a3bd4d829603d595a5fb57fb38d790e7b25fef8b663f79fa49a2820b",
+        "decision": "RequestApproval",
+        "expires_at": "2026-12-17T12:04:02+00:00",
+        "proposal_digest": "bb5c23e529490b356cf72ee40e6eccfe4ee405af0605596ee1c33fff19c16fa1",
+        "reasons": []
+      },
+      "primary_type": "slow_database",
+      "proposed_actions": [
+        {
+          "action_id": "mock-p111-needs-review:observe",
+          "evidence_refs": [
+            "traffic",
+            "catalog"
+          ],
+          "expected_signal": "Compare traffic and health in the next window.",
+          "parameters": {},
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "requires_approval": false,
+          "reversible": true,
+          "route_group": null,
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 0,
+          "type": "observe"
+        },
+        {
+          "action_id": "mock-p111-needs-review:cache_catalog",
+          "evidence_refs": [
+            "traffic",
+            "catalog"
+          ],
+          "expected_signal": "Suspicious rate drops or catalog p95 latency improves without shopper impact.",
+          "parameters": {
+            "capability": "catalog-cache"
+          },
+          "rationale": "Scoped mitigation candidate matching observed anomaly.",
+          "requires_approval": true,
+          "reversible": true,
+          "route_group": "catalog",
+          "target_ref": "frosty-finds",
+          "ttl_seconds": 300,
+          "type": "enable_cached_reads"
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "mock-p111-needs-review:observe",
+          "cache_observation": null,
+          "coverage": {
+            "observed_requests": 30,
+            "sample_n": 30
+          },
+          "estimate": null,
+          "kind": "prediction",
+          "method": "none",
+          "reason": "no_workload_change",
+          "status": "observe",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        },
+        {
+          "action_id": "mock-p111-needs-review:cache_catalog",
+          "cache_observation": {
+            "checked_at": "2026-12-17T12:00:00+00:00",
+            "fresh_for_candidate_ttl": true,
+            "max_age_seconds": 3600,
+            "observed_read_ms": 1.4,
+            "served_cached_read": true,
+            "snapshot_age_seconds": 10.0,
+            "source": "owned_workload"
+          },
+          "coverage": {
+            "observed_minute_samples": 25,
+            "observed_requests": 30,
+            "rate_key_source": "waf_observed_ip",
+            "sample_n": 30,
+            "scoped_samples": 25,
+            "scoped_samples_with_key": 25
+          },
+          "estimate": {
+            "baseline_dependency_p95_ms": 23.0,
+            "catalog_read_sample_n": 25,
+            "observed_dependency_p95_ms": 350.0,
+            "potential_live_dependency_reads_avoided_in_sample": 25
+          },
+          "kind": "prediction",
+          "method": "cache_eligibility",
+          "status": "supported",
+          "window": {
+            "end": "2026-12-17T12:00:00+00:00",
+            "start": "2026-12-17T11:59:00+00:00"
+          }
+        }
+      ],
+      "schema_version": 1,
+      "selected_action": "mock-p111-needs-review:cache_catalog",
+      "severity": "medium",
+      "state": "NEEDS_REVIEW",
+      "summary": "Isolated P1.9-P1.11 lifecycle replay (mock-p111-needs-review) with mocked target adapter.",
+      "verification": {
+        "before_after": {
+          "after": null,
+          "before": {
+            "app_5xx": 0,
+            "app_requests": 30,
+            "cached_reads": 0,
+            "collected_at": "2026-12-17T12:01:02+00:00",
+            "complete": true,
+            "end": "2026-12-17T12:00:00+00:00",
+            "owned_rule": null,
+            "owned_rule_blocks": 0,
+            "scope": "catalog",
+            "scoped_p95_ms": 350.0,
+            "scoped_requests": 25,
+            "shopper_probes": 4,
+            "source": "owned_cloudwatch",
+            "start": "2026-12-17T11:59:00+00:00",
+            "successful_shopper_probes": 4,
+            "suspicious_requests": 20,
+            "target_binding": "b52426e034b6165cef4b671272c8ae8518d5fce9a37c815e1b95813eb59c8c87"
+          }
+        },
+        "status": "failed",
+        "summary": "operator_requested_restore",
+        "rollback_triggered": true,
+        "rollback_verified": false
+      },
+      "watcher_signals": [
+        "app_latency",
+        "catalog_dependency_latency"
+      ],
+      "workload_id": "frosty-finds",
+      "rollback": {
+        "status": "failed",
+        "reason": "operator_requested_restore",
+        "started_at": "2026-12-17T12:01:02+00:00",
+        "error": "ValueError"
+      }
+    }
+  }
+]

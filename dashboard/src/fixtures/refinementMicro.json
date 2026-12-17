@@ -1,0 +1,3295 @@
+[
+  {
+    "suite": "existing",
+    "scenario": "flash",
+    "requests": 72,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:16.089925+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "OBSERVED",
+      "watcher_signals": [
+        "request_surge"
+      ],
+      "initial_hypotheses": [
+        "genuine_surge"
+      ],
+      "analysis_source": "rules",
+      "analysis_error": "unsupported_dependency_slowdown",
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2563,
+        "outputTokens": 614,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 4672
+      },
+      "primary_type": "genuine_surge",
+      "confidence": 0.5,
+      "severity": "low",
+      "summary": "Threshold signals: request_surge. Rule-based assessment only.",
+      "evidence_refs": [
+        "traffic"
+      ],
+      "hypotheses": [
+        {
+          "type": "genuine_surge",
+          "assessment": "possible",
+          "reason": "Matched Watcher thresholds.",
+          "evidence_refs": [
+            "traffic"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 6,
+              "app_p95_ms": 30.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 72,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 24,
+              "client_coverage": 1.0,
+              "top_client_share": 0.069,
+              "top_two_client_share": 0.139,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 2.167,
+              "session_interval_n": 48,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 31.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.333,
+              "top_two_client_share": 0.542,
+              "rapid_repeat_requests": 8,
+              "median_session_interval_s": 8.021,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 6,
+              "app_p95_ms": 30.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 72,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 24,
+              "client_coverage": 1.0,
+              "top_client_share": 0.069,
+              "top_two_client_share": 0.139,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 2.167,
+              "session_interval_n": 48,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 13,
+              "share_of_app": 0.542,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 33.0,
+              "app_latency_n": 13,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 5,
+              "client_coverage": 1.0,
+              "top_client_share": 0.357,
+              "top_two_client_share": 0.643,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 11.458,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 192,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "traffic"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 72,
+            "observed_requests": 72
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "existing",
+    "scenario": "flood",
+    "requests": 72,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:17.957911+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "PLANNED",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2543,
+        "outputTokens": 248,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 1844
+      },
+      "primary_type": "bot_flood",
+      "confidence": 0.9,
+      "severity": "high",
+      "summary": "Bot flood detected with high volume of failed logins.",
+      "evidence_refs": [
+        "login"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "supported",
+          "reason": "Failed login volume rose significantly with repeated activity.",
+          "evidence_refs": [
+            "login"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 32.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 72,
+              "login_failure_rate": 1.0,
+              "login_outcomes": 72,
+              "distinct_clients": 2,
+              "client_coverage": 1.0,
+              "top_client_share": 0.528,
+              "top_two_client_share": 1.0,
+              "rapid_repeat_requests": 72,
+              "median_session_interval_s": 0.764,
+              "session_interval_n": 70,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 31.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.333,
+              "top_two_client_share": 0.542,
+              "rapid_repeat_requests": 8,
+              "median_session_interval_s": 8.021,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 32.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 72,
+              "login_failure_rate": 1.0,
+              "login_outcomes": 72,
+              "distinct_clients": 2,
+              "client_coverage": 1.0,
+              "top_client_share": 0.528,
+              "top_two_client_share": 1.0,
+              "rapid_repeat_requests": 72,
+              "median_session_interval_s": 0.764,
+              "session_interval_n": 70,
+              "requests_from_failed_login_clients": 72,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 13,
+              "share_of_app": 0.542,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 33.0,
+              "app_latency_n": 13,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 5,
+              "client_coverage": 1.0,
+              "top_client_share": 0.357,
+              "top_two_client_share": 0.643,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 11.458,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 192,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_login",
+          "type": "waf_rate_limit",
+          "target_ref": "frosty-finds",
+          "route_group": "login",
+          "parameters": {
+            "requests_per_minute": 10,
+            "aggregation": "source_ip"
+          },
+          "ttl_seconds": 300,
+          "reversible": true,
+          "requires_approval": true,
+          "rationale": "Failed login volume rose significantly with repeated activity.",
+          "expected_signal": "Fewer repeated failed login requests reach the application.",
+          "evidence_refs": [
+            "login"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 72,
+            "observed_requests": 72
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_login",
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 72,
+            "observed_requests": 72,
+            "rate_key_source": "synthetic_client",
+            "scoped_samples": 72,
+            "scoped_samples_with_key": 72,
+            "observed_minute_samples": 72
+          },
+          "estimate": {
+            "legitimate_proxy_n": 0,
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": null,
+            "suspicious_proxy_n": 72,
+            "suspicious_proxy_reduced": 52,
+            "suspicious_proxy_reduction_fraction": 0.7222222222222222,
+            "unknown_n": 0,
+            "unknown_affected": 0,
+            "would_limit_total": 52
+          },
+          "cache_observation": null,
+          "status": "insufficient_evidence",
+          "reason": "insufficient_behavioral_coverage"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "existing",
+    "scenario": "scrape",
+    "requests": 72,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:20.532742+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "PLANNED",
+      "watcher_signals": [
+        "request_surge",
+        "catalog_concentration"
+      ],
+      "initial_hypotheses": [
+        "scraping"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2560,
+        "outputTokens": 481,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 2562
+      },
+      "primary_type": "scraping",
+      "confidence": 0.8,
+      "severity": "medium",
+      "summary": "An increase in traffic and catalog requests with a decrease in distinct clients and a rise in catalog dependency p95.",
+      "evidence_refs": [
+        "traffic",
+        "login",
+        "catalog"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "possible",
+          "reason": "Failed login volume did not rise materially, but repeated activity was observed.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "supported",
+          "reason": "Repeated catalog browsing increased significantly while dependency health stayed stable.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "slow_database",
+          "assessment": "possible",
+          "reason": "Catalog dependency p95 rose with adequate samples.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "genuine_surge",
+          "assessment": "contradicted",
+          "reason": "Overall demand and client breadth did not rise while activity remained broadly spread and service health mostly held.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 32.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": 24.0,
+              "dependency_latency_n": 72,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 2,
+              "client_coverage": 1.0,
+              "top_client_share": 0.528,
+              "top_two_client_share": 1.0,
+              "rapid_repeat_requests": 72,
+              "median_session_interval_s": 0.764,
+              "session_interval_n": 70,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 31.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.333,
+              "top_two_client_share": 0.542,
+              "rapid_repeat_requests": 8,
+              "median_session_interval_s": 8.021,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 32.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": 24.0,
+              "dependency_latency_n": 72,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 2,
+              "client_coverage": 1.0,
+              "top_client_share": 0.528,
+              "top_two_client_share": 1.0,
+              "rapid_repeat_requests": 72,
+              "median_session_interval_s": 0.764,
+              "session_interval_n": 70,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 13,
+              "share_of_app": 0.542,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 33.0,
+              "app_latency_n": 13,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 5,
+              "client_coverage": 1.0,
+              "top_client_share": 0.357,
+              "top_two_client_share": 0.643,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 11.458,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 192,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_catalog",
+          "type": "waf_rate_limit",
+          "target_ref": "frosty-finds",
+          "route_group": "catalog",
+          "parameters": {
+            "requests_per_minute": 10,
+            "aggregation": "source_ip"
+          },
+          "ttl_seconds": 300,
+          "reversible": true,
+          "requires_approval": true,
+          "rationale": "Repeated catalog browsing increased significantly while dependency health stayed stable.",
+          "expected_signal": "Fewer repeated catalog requests reach the application.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 72,
+            "observed_requests": 72
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_catalog",
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 72,
+            "observed_requests": 72,
+            "rate_key_source": "synthetic_client",
+            "scoped_samples": 85,
+            "scoped_samples_with_key": 85,
+            "observed_minute_samples": 72
+          },
+          "estimate": {
+            "legitimate_proxy_n": 0,
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": null,
+            "suspicious_proxy_n": 72,
+            "suspicious_proxy_reduced": 52,
+            "suspicious_proxy_reduction_fraction": 0.7222222222222222,
+            "unknown_n": 0,
+            "unknown_affected": 0,
+            "would_limit_total": 52
+          },
+          "cache_observation": null,
+          "status": "insufficient_evidence",
+          "reason": "insufficient_behavioral_coverage"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "existing",
+    "scenario": "slow",
+    "requests": 24,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:23.069288+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "PLANNED",
+      "watcher_signals": [
+        "app_latency",
+        "catalog_dependency_latency"
+      ],
+      "initial_hypotheses": [
+        "slow_database"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2563,
+        "outputTokens": 476,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 2516
+      },
+      "primary_type": "slow_database",
+      "confidence": 0.8,
+      "severity": "medium",
+      "summary": "Increased catalog requests and dependency latency suggest a potential scraping or slow database issue.",
+      "evidence_refs": [
+        "traffic",
+        "login",
+        "catalog"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "contradicted",
+          "reason": "No login failures or rapid repeat requests observed.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "possible",
+          "reason": "Increased catalog requests and top two client share, with stable dependency health.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "slow_database",
+          "assessment": "supported",
+          "reason": "Increased dependency p95 ms and latency with adequate samples.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "genuine_surge",
+          "assessment": "contradicted",
+          "reason": "No increase in overall demand, client breadth, or stable service health.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 579.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 576.0,
+              "dependency_latency_n": 24,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.292,
+              "top_two_client_share": 0.5,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 10.312,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 31.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.333,
+              "top_two_client_share": 0.542,
+              "rapid_repeat_requests": 8,
+              "median_session_interval_s": 8.021,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 579.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 576.0,
+              "dependency_latency_n": 24,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.292,
+              "top_two_client_share": 0.5,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 10.312,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 13,
+              "share_of_app": 0.542,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 33.0,
+              "app_latency_n": 13,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 5,
+              "client_coverage": 1.0,
+              "top_client_share": 0.357,
+              "top_two_client_share": 0.643,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 11.458,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 144,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:cache_catalog",
+          "type": "enable_cached_reads",
+          "target_ref": "frosty-finds",
+          "route_group": "catalog",
+          "parameters": {
+            "capability": "catalog-cache"
+          },
+          "ttl_seconds": 300,
+          "reversible": true,
+          "requires_approval": true,
+          "rationale": "Increased dependency p95 ms and latency with adequate samples.",
+          "expected_signal": "Catalog read latency falls while cache age stays within workload limits.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 24,
+            "observed_requests": 24
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:cache_catalog",
+          "kind": "prediction",
+          "method": "cache_eligibility",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 24,
+            "observed_requests": 24
+          },
+          "estimate": {
+            "catalog_read_sample_n": 24,
+            "potential_live_dependency_reads_avoided_in_sample": 24,
+            "observed_dependency_p95_ms": 576.0,
+            "baseline_dependency_p95_ms": 23.0
+          },
+          "cache_observation": {
+            "source": "isolated_storefront",
+            "checked_at": "2026-12-17T10:29:23.286012+00:00",
+            "snapshot_age_seconds": 0.286012,
+            "max_age_seconds": 3600,
+            "served_cached_read": true,
+            "observed_read_ms": 0.113,
+            "fresh_for_candidate_ttl": true
+          },
+          "status": "insufficient_evidence",
+          "reason": "isolated_probe_only"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "existing",
+    "scenario": "mixed",
+    "requests": 72,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:27.914115+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "OBSERVED",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures",
+        "catalog_concentration"
+      ],
+      "initial_hypotheses": [
+        "bot_flood",
+        "scraping"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2575,
+        "outputTokens": 1079,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 4609
+      },
+      "primary_type": "bot_flood",
+      "confidence": 0.6,
+      "severity": "high",
+      "summary": "The incident is likely due to a bot flood targeting logins, with some evidence of catalog scraping and a slight indication of a slow database. There is no evidence of a genuine surge.",
+      "evidence_refs": [
+        "login",
+        "catalog",
+        "traffic"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "supported",
+          "reason": "High login failures and few distinct clients.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "possible",
+          "reason": "Increased catalog requests and rapid repeat requests.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "slow_database",
+          "assessment": "possible",
+          "reason": "Increased dependency p95 latency.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "genuine_surge",
+          "assessment": "contradicted",
+          "reason": "Traffic increased but not broadly spread.",
+          "evidence_refs": [
+            "traffic"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 72,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 32.0,
+              "app_latency_n": 72,
+              "dependency_p95_ms": 24.0,
+              "dependency_latency_n": 37,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 24,
+              "login_failure_rate": 1.0,
+              "login_outcomes": 24,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.347,
+              "top_two_client_share": 0.667,
+              "rapid_repeat_requests": 48,
+              "median_session_interval_s": 2.292,
+              "session_interval_n": 64,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 24,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 31.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 6,
+              "client_coverage": 1.0,
+              "top_client_share": 0.333,
+              "top_two_client_share": 0.542,
+              "rapid_repeat_requests": 8,
+              "median_session_interval_s": 8.021,
+              "session_interval_n": 18,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 24,
+              "share_of_app": 0.333,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 32.0,
+              "app_latency_n": 24,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 24,
+              "login_failure_rate": 1.0,
+              "login_outcomes": 24,
+              "distinct_clients": 2,
+              "client_coverage": 1.0,
+              "top_client_share": 0.542,
+              "top_two_client_share": 1.0,
+              "rapid_repeat_requests": 24,
+              "median_session_interval_s": 4.583,
+              "session_interval_n": 22,
+              "requests_from_failed_login_clients": 24,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 0,
+              "share_of_app": 0.0,
+              "peak_requests_in_one_second": null,
+              "app_p95_ms": null,
+              "app_latency_n": 0,
+              "dependency_p95_ms": null,
+              "dependency_latency_n": 0,
+              "dependency_errors": 0,
+              "error_5xx_rate": null,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": null,
+              "distinct_clients": 0,
+              "client_coverage": null,
+              "top_client_share": null,
+              "top_two_client_share": null,
+              "rapid_repeat_requests": null,
+              "median_session_interval_s": null,
+              "session_interval_n": null,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 37,
+              "share_of_app": 0.514,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 30.0,
+              "app_latency_n": 37,
+              "dependency_p95_ms": 24.0,
+              "dependency_latency_n": 37,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 7,
+              "client_coverage": 1.0,
+              "top_client_share": 0.324,
+              "top_two_client_share": 0.649,
+              "rapid_repeat_requests": 24,
+              "median_session_interval_s": 4.583,
+              "session_interval_n": 30,
+              "requests_from_failed_login_clients": 24,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 13,
+              "share_of_app": 0.542,
+              "peak_requests_in_one_second": 1,
+              "app_p95_ms": 33.0,
+              "app_latency_n": 13,
+              "dependency_p95_ms": 23.0,
+              "dependency_latency_n": 13,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 5,
+              "client_coverage": 1.0,
+              "top_client_share": 0.357,
+              "top_two_client_share": 0.643,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 11.458,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 0,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 192,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "login",
+            "catalog",
+            "traffic"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 72,
+            "observed_requests": 72
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "held_out",
+    "scenario": "flash",
+    "requests": 80,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:30.895477+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "OBSERVED",
+      "watcher_signals": [
+        "request_surge"
+      ],
+      "initial_hypotheses": [
+        "genuine_surge"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2583,
+        "outputTokens": 602,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 2953
+      },
+      "primary_type": "genuine_surge",
+      "confidence": 0.8,
+      "severity": "medium",
+      "summary": "A genuine surge in traffic is the most plausible explanation for the observed incident.",
+      "evidence_refs": [
+        "traffic",
+        "login",
+        "catalog"
+      ],
+      "hypotheses": [
+        {
+          "type": "genuine_surge",
+          "assessment": "supported",
+          "reason": "Overall demand and client breadth rose while activity remained broadly spread and service health mostly held.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        },
+        {
+          "type": "bot_flood",
+          "assessment": "contradicted",
+          "reason": "Failed login volume rose, but rapid repeat requests were zero, indicating no bot activity.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "possible",
+          "reason": "Catalog browsing requests increased, but dependency health remained stable, suggesting genuine traffic growth.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "slow_database",
+          "assessment": "contradicted",
+          "reason": "Catalog dependency p95 decreased, not increased.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 80,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 9,
+              "app_p95_ms": 35.7,
+              "app_latency_n": 80,
+              "dependency_p95_ms": 27.5,
+              "dependency_latency_n": 80,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 6,
+              "login_failure_rate": 0.231,
+              "login_outcomes": 26,
+              "distinct_clients": 20,
+              "client_coverage": 1.0,
+              "top_client_share": 0.075,
+              "top_two_client_share": 0.15,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.44,
+              "session_interval_n": 60,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 9,
+              "checkouts": 5,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 30,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.0,
+              "app_latency_n": 30,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 30,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.167,
+              "top_two_client_share": 0.3,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.369,
+              "session_interval_n": 22,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 3,
+              "checkouts": 1,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 26,
+              "share_of_app": 0.325,
+              "peak_requests_in_one_second": 5,
+              "app_p95_ms": 33.2,
+              "app_latency_n": 26,
+              "dependency_p95_ms": 26.4,
+              "dependency_latency_n": 26,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 6,
+              "login_failure_rate": 0.231,
+              "login_outcomes": 26,
+              "distinct_clients": 20,
+              "client_coverage": 1.0,
+              "top_client_share": 0.077,
+              "top_two_client_share": 0.154,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.533,
+              "session_interval_n": 6,
+              "requests_from_failed_login_clients": 12,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 10,
+              "share_of_app": 0.333,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 36.9,
+              "app_latency_n": 10,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 10,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.2,
+              "top_two_client_share": 0.4,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.388,
+              "session_interval_n": 2,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 40,
+              "share_of_app": 0.5,
+              "peak_requests_in_one_second": 5,
+              "app_p95_ms": 36.7,
+              "app_latency_n": 40,
+              "dependency_p95_ms": 28.1,
+              "dependency_latency_n": 40,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 20,
+              "client_coverage": 1.0,
+              "top_client_share": 0.05,
+              "top_two_client_share": 0.1,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.02,
+              "session_interval_n": 20,
+              "requests_from_failed_login_clients": 12,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 16,
+              "share_of_app": 0.533,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.9,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 29.6,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.285,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 231,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 80,
+            "observed_requests": 80
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "held_out",
+    "scenario": "flood",
+    "requests": 81,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:33.373163+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "PLANNED",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures"
+      ],
+      "initial_hypotheses": [
+        "bot_flood"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2584,
+        "outputTokens": 472,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 2453
+      },
+      "primary_type": "bot_flood",
+      "confidence": 0.9,
+      "severity": "high",
+      "summary": "Bot flood detected based on significant rise in failed login attempts and repeated login activity.",
+      "evidence_refs": [
+        "login"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "supported",
+          "reason": "Failed login volume rose materially with repeated activity.",
+          "evidence_refs": [
+            "login"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 81,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 6,
+              "app_p95_ms": 35.0,
+              "app_latency_n": 81,
+              "dependency_p95_ms": 28.1,
+              "dependency_latency_n": 35,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 49,
+              "login_failure_rate": 0.86,
+              "login_outcomes": 57,
+              "distinct_clients": 10,
+              "client_coverage": 1.0,
+              "top_client_share": 0.309,
+              "top_two_client_share": 0.568,
+              "rapid_repeat_requests": 46,
+              "median_session_interval_s": 1.034,
+              "session_interval_n": 71,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 5,
+              "checkouts": 3,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 30,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.0,
+              "app_latency_n": 30,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 30,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.167,
+              "top_two_client_share": 0.3,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.369,
+              "session_interval_n": 22,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 3,
+              "checkouts": 1,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 57,
+              "share_of_app": 0.704,
+              "peak_requests_in_one_second": 5,
+              "app_p95_ms": 32.3,
+              "app_latency_n": 57,
+              "dependency_p95_ms": 26.9,
+              "dependency_latency_n": 11,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 49,
+              "login_failure_rate": 0.86,
+              "login_outcomes": 57,
+              "distinct_clients": 10,
+              "client_coverage": 1.0,
+              "top_client_share": 0.439,
+              "top_two_client_share": 0.807,
+              "rapid_repeat_requests": 46,
+              "median_session_interval_s": 0.744,
+              "session_interval_n": 47,
+              "requests_from_failed_login_clients": 52,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 10,
+              "share_of_app": 0.333,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 36.9,
+              "app_latency_n": 10,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 10,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.2,
+              "top_two_client_share": 0.4,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.388,
+              "session_interval_n": 2,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 16,
+              "share_of_app": 0.198,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 37.4,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 28.1,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.59,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 6,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 16,
+              "share_of_app": 0.533,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.9,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 29.6,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.285,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 232,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_login",
+          "type": "waf_rate_limit",
+          "target_ref": "frosty-finds",
+          "route_group": "login",
+          "parameters": {
+            "requests_per_minute": 10,
+            "aggregation": "source_ip"
+          },
+          "ttl_seconds": 300,
+          "reversible": true,
+          "requires_approval": true,
+          "rationale": "Failed login volume rose materially with repeated activity.",
+          "expected_signal": "Fewer repeated failed login requests reach the application.",
+          "evidence_refs": [
+            "login"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 81,
+            "observed_requests": 81
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_login",
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 81,
+            "observed_requests": 81,
+            "rate_key_source": "synthetic_client",
+            "scoped_samples": 67,
+            "scoped_samples_with_key": 67,
+            "observed_minute_samples": 81
+          },
+          "estimate": {
+            "legitimate_proxy_n": 35,
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "suspicious_proxy_n": 46,
+            "suspicious_proxy_reduced": 26,
+            "suspicious_proxy_reduction_fraction": 0.5652173913043478,
+            "unknown_n": 0,
+            "unknown_affected": 0,
+            "would_limit_total": 26
+          },
+          "cache_observation": null,
+          "status": "insufficient_evidence",
+          "reason": "synthetic_identity_cannot_clear_source_ip_rule"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "held_out",
+    "scenario": "scrape",
+    "requests": 79,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:36.435517+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "PLANNED",
+      "watcher_signals": [
+        "request_surge",
+        "catalog_concentration"
+      ],
+      "initial_hypotheses": [
+        "scraping"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2586,
+        "outputTokens": 609,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 3031
+      },
+      "primary_type": "scraping",
+      "confidence": 0.8,
+      "severity": "medium",
+      "summary": "An increase in catalog requests and login failures with potential scraping activity.",
+      "evidence_refs": [
+        "traffic",
+        "login",
+        "catalog"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "possible",
+          "reason": "Slight increase in login failures and no significant change in client coverage.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "supported",
+          "reason": "Significant increase in catalog requests and rapid repeat requests.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "slow_database",
+          "assessment": "possible",
+          "reason": "Increase in catalog dependency p95 ms.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "genuine_surge",
+          "assessment": "contradicted",
+          "reason": "Traffic increase is concentrated in catalog requests.",
+          "evidence_refs": [
+            "traffic",
+            "catalog"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 79,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 6,
+              "app_p95_ms": 35.3,
+              "app_latency_n": 79,
+              "dependency_p95_ms": 26.9,
+              "dependency_latency_n": 79,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 3,
+              "login_failure_rate": 0.273,
+              "login_outcomes": 11,
+              "distinct_clients": 10,
+              "client_coverage": 1.0,
+              "top_client_share": 0.316,
+              "top_two_client_share": 0.557,
+              "rapid_repeat_requests": 44,
+              "median_session_interval_s": 1.049,
+              "session_interval_n": 69,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 5,
+              "checkouts": 3,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 30,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.0,
+              "app_latency_n": 30,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 30,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.167,
+              "top_two_client_share": 0.3,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.369,
+              "session_interval_n": 22,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 3,
+              "checkouts": 1,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 11,
+              "share_of_app": 0.139,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 35.7,
+              "app_latency_n": 11,
+              "dependency_p95_ms": 26.9,
+              "dependency_latency_n": 11,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 3,
+              "login_failure_rate": 0.273,
+              "login_outcomes": 11,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.182,
+              "top_two_client_share": 0.364,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.441,
+              "session_interval_n": 3,
+              "requests_from_failed_login_clients": 6,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 10,
+              "share_of_app": 0.333,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 36.9,
+              "app_latency_n": 10,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 10,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.2,
+              "top_two_client_share": 0.4,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.388,
+              "session_interval_n": 2,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 60,
+              "share_of_app": 0.759,
+              "peak_requests_in_one_second": 4,
+              "app_p95_ms": 34.8,
+              "app_latency_n": 60,
+              "dependency_p95_ms": 24.8,
+              "dependency_latency_n": 60,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 10,
+              "client_coverage": 1.0,
+              "top_client_share": 0.417,
+              "top_two_client_share": 0.733,
+              "rapid_repeat_requests": 44,
+              "median_session_interval_s": 1.047,
+              "session_interval_n": 50,
+              "requests_from_failed_login_clients": 6,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 16,
+              "share_of_app": 0.533,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.9,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 29.6,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.285,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 230,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "traffic",
+            "login",
+            "catalog"
+          ]
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_catalog",
+          "type": "waf_rate_limit",
+          "target_ref": "frosty-finds",
+          "route_group": "catalog",
+          "parameters": {
+            "requests_per_minute": 10,
+            "aggregation": "source_ip"
+          },
+          "ttl_seconds": 300,
+          "reversible": true,
+          "requires_approval": true,
+          "rationale": "Significant increase in catalog requests and rapid repeat requests.",
+          "expected_signal": "Fewer repeated catalog requests reach the application.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 79,
+            "observed_requests": 79
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:rate_catalog",
+          "kind": "prediction",
+          "method": "rolling_rate_replay",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 79,
+            "observed_requests": 79,
+            "rate_key_source": "synthetic_client",
+            "scoped_samples": 76,
+            "scoped_samples_with_key": 76,
+            "observed_minute_samples": 79
+          },
+          "estimate": {
+            "legitimate_proxy_n": 35,
+            "legitimate_proxy_disrupted": 0,
+            "legitimate_proxy_disruption_fraction": 0.0,
+            "suspicious_proxy_n": 44,
+            "suspicious_proxy_reduced": 24,
+            "suspicious_proxy_reduction_fraction": 0.5454545454545454,
+            "unknown_n": 0,
+            "unknown_affected": 0,
+            "would_limit_total": 24
+          },
+          "cache_observation": null,
+          "status": "insufficient_evidence",
+          "reason": "synthetic_identity_cannot_clear_source_ip_rule"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "held_out",
+    "scenario": "slow",
+    "requests": 35,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:40.720878+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "PLANNED",
+      "watcher_signals": [
+        "app_latency",
+        "catalog_dependency_latency"
+      ],
+      "initial_hypotheses": [
+        "slow_database"
+      ],
+      "analysis_source": "bedrock",
+      "analysis_error": null,
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2584,
+        "outputTokens": 1012,
+        "evidence_reads": 1,
+        "finding_submissions": 1,
+        "elapsed_ms": 4266
+      },
+      "primary_type": "slow_database",
+      "confidence": 0.9,
+      "severity": "high",
+      "summary": "The incident is likely caused by a slow database, as evidenced by the significant increase in p95 ms for both the catalog and app, along with the dependency p95 ms.",
+      "evidence_refs": [
+        "catalog",
+        "login",
+        "traffic"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "possible",
+          "reason": "Slight increase in login failures.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "contradicted",
+          "reason": "No evidence of increased catalog browsing or shared pseudonyms.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        },
+        {
+          "type": "slow_database",
+          "assessment": "supported",
+          "reason": "Significant increase in p95 ms for catalog, app, and dependency.",
+          "evidence_refs": [
+            "catalog",
+            "login",
+            "traffic"
+          ]
+        },
+        {
+          "type": "genuine_surge",
+          "assessment": "possible",
+          "reason": "Slight increase in overall traffic and cart adds.",
+          "evidence_refs": [
+            "traffic"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 35,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 4,
+              "app_p95_ms": 475.1,
+              "app_latency_n": 35,
+              "dependency_p95_ms": 464.7,
+              "dependency_latency_n": 35,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 3,
+              "login_failure_rate": 0.273,
+              "login_outcomes": 11,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.171,
+              "top_two_client_share": 0.343,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.441,
+              "session_interval_n": 27,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 5,
+              "checkouts": 3,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 30,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.0,
+              "app_latency_n": 30,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 30,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.167,
+              "top_two_client_share": 0.3,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.369,
+              "session_interval_n": 22,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 3,
+              "checkouts": 1,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 11,
+              "share_of_app": 0.314,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 35.7,
+              "app_latency_n": 11,
+              "dependency_p95_ms": 26.9,
+              "dependency_latency_n": 11,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 3,
+              "login_failure_rate": 0.273,
+              "login_outcomes": 11,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.182,
+              "top_two_client_share": 0.364,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.441,
+              "session_interval_n": 3,
+              "requests_from_failed_login_clients": 6,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 10,
+              "share_of_app": 0.333,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 36.9,
+              "app_latency_n": 10,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 10,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.2,
+              "top_two_client_share": 0.4,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.388,
+              "session_interval_n": 2,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 16,
+              "share_of_app": 0.457,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 481.2,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 474.5,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.59,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 6,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 16,
+              "share_of_app": 0.533,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.9,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 29.6,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.285,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 186,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "catalog",
+            "login",
+            "traffic"
+          ]
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:cache_catalog",
+          "type": "enable_cached_reads",
+          "target_ref": "frosty-finds",
+          "route_group": "catalog",
+          "parameters": {
+            "capability": "catalog-cache"
+          },
+          "ttl_seconds": 300,
+          "reversible": true,
+          "requires_approval": true,
+          "rationale": "Significant increase in p95 ms for catalog, app, and dependency.",
+          "expected_signal": "Catalog read latency falls while cache age stays within workload limits.",
+          "evidence_refs": [
+            "catalog",
+            "login",
+            "traffic"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 35,
+            "observed_requests": 35
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        },
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:cache_catalog",
+          "kind": "prediction",
+          "method": "cache_eligibility",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 35,
+            "observed_requests": 35
+          },
+          "estimate": {
+            "catalog_read_sample_n": 16,
+            "potential_live_dependency_reads_avoided_in_sample": 16,
+            "observed_dependency_p95_ms": 474.5,
+            "baseline_dependency_p95_ms": 29.6
+          },
+          "cache_observation": {
+            "source": "isolated_storefront",
+            "checked_at": "2026-12-17T10:29:40.886817+00:00",
+            "snapshot_age_seconds": 0.886817,
+            "max_age_seconds": 3600,
+            "served_cached_read": true,
+            "observed_read_ms": 0.071,
+            "fresh_for_candidate_ttl": true
+          },
+          "status": "insufficient_evidence",
+          "reason": "isolated_probe_only"
+        }
+      ]
+    }
+  },
+  {
+    "suite": "held_out",
+    "scenario": "mixed",
+    "requests": 97,
+    "decision": "anomaly",
+    "incident": {
+      "schema_version": 1,
+      "incident_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c",
+      "workload_id": "frosty-finds",
+      "opened_at": "2026-12-17T10:29:44.175294+00:00",
+      "observation_window": {
+        "start": "2026-12-17T10:28:00+00:00",
+        "end": "2026-12-17T10:29:00+00:00"
+      },
+      "baseline_window": {
+        "start": "2026-12-17T10:23:00+00:00",
+        "end": "2026-12-17T10:28:00+00:00"
+      },
+      "state": "OBSERVED",
+      "watcher_signals": [
+        "request_surge",
+        "login_failures",
+        "catalog_concentration"
+      ],
+      "initial_hypotheses": [
+        "bot_flood",
+        "scraping"
+      ],
+      "analysis_source": "rules",
+      "analysis_error": "incomplete_bedrock_investigation",
+      "model_usage": {
+        "model_calls": 2,
+        "model_id": "amazon.nova-micro-v1:0",
+        "inputTokens": 2589,
+        "outputTokens": 702,
+        "evidence_reads": 1,
+        "finding_submissions": 4,
+        "elapsed_ms": 3281
+      },
+      "primary_type": "mixed",
+      "confidence": 0.5,
+      "severity": "low",
+      "summary": "Threshold signals: request_surge, login_failures, catalog_concentration. Rule-based assessment only.",
+      "evidence_refs": [
+        "catalog",
+        "login",
+        "traffic"
+      ],
+      "hypotheses": [
+        {
+          "type": "bot_flood",
+          "assessment": "possible",
+          "reason": "Matched Watcher thresholds.",
+          "evidence_refs": [
+            "login"
+          ]
+        },
+        {
+          "type": "scraping",
+          "assessment": "possible",
+          "reason": "Matched Watcher thresholds.",
+          "evidence_refs": [
+            "catalog"
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "id": "traffic",
+          "metrics": {
+            "current": {
+              "requests": 97,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 8,
+              "app_p95_ms": 35.0,
+              "app_latency_n": 97,
+              "dependency_p95_ms": 26.9,
+              "dependency_latency_n": 67,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 33,
+              "login_failure_rate": 0.805,
+              "login_outcomes": 41,
+              "distinct_clients": 12,
+              "client_coverage": 1.0,
+              "top_client_share": 0.206,
+              "top_two_client_share": 0.371,
+              "rapid_repeat_requests": 62,
+              "median_session_interval_s": 1.034,
+              "session_interval_n": 85,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 5,
+              "checkouts": 3,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 30,
+              "share_of_app": 1.0,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.0,
+              "app_latency_n": 30,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 30,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.167,
+              "top_two_client_share": 0.3,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.369,
+              "session_interval_n": 22,
+              "requests_from_failed_login_clients": null,
+              "cart_adds": 3,
+              "checkouts": 1,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "login",
+          "metrics": {
+            "current": {
+              "requests": 41,
+              "share_of_app": 0.423,
+              "peak_requests_in_one_second": 5,
+              "app_p95_ms": 32.3,
+              "app_latency_n": 41,
+              "dependency_p95_ms": 26.9,
+              "dependency_latency_n": 11,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 33,
+              "login_failure_rate": 0.805,
+              "login_outcomes": 41,
+              "distinct_clients": 10,
+              "client_coverage": 1.0,
+              "top_client_share": 0.39,
+              "top_two_client_share": 0.732,
+              "rapid_repeat_requests": 30,
+              "median_session_interval_s": 0.959,
+              "session_interval_n": 31,
+              "requests_from_failed_login_clients": 36,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 10,
+              "share_of_app": 0.333,
+              "peak_requests_in_one_second": 2,
+              "app_p95_ms": 36.9,
+              "app_latency_n": 10,
+              "dependency_p95_ms": 29.2,
+              "dependency_latency_n": 10,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 2,
+              "login_failure_rate": 0.2,
+              "login_outcomes": 10,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.2,
+              "top_two_client_share": 0.4,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 1.388,
+              "session_interval_n": 2,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        },
+        {
+          "id": "catalog",
+          "metrics": {
+            "current": {
+              "requests": 48,
+              "share_of_app": 0.495,
+              "peak_requests_in_one_second": 4,
+              "app_p95_ms": 34.9,
+              "app_latency_n": 48,
+              "dependency_p95_ms": 25.5,
+              "dependency_latency_n": 48,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 10,
+              "client_coverage": 1.0,
+              "top_client_share": 0.417,
+              "top_two_client_share": 0.667,
+              "rapid_repeat_requests": 32,
+              "median_session_interval_s": 0.889,
+              "session_interval_n": 38,
+              "requests_from_failed_login_clients": 6,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            },
+            "baseline": {
+              "requests": 16,
+              "share_of_app": 0.533,
+              "peak_requests_in_one_second": 3,
+              "app_p95_ms": 37.9,
+              "app_latency_n": 16,
+              "dependency_p95_ms": 29.6,
+              "dependency_latency_n": 16,
+              "dependency_errors": 0,
+              "error_5xx_rate": 0.0,
+              "login_failures": 0,
+              "login_failure_rate": null,
+              "login_outcomes": 0,
+              "distinct_clients": 8,
+              "client_coverage": 1.0,
+              "top_client_share": 0.125,
+              "top_two_client_share": 0.25,
+              "rapid_repeat_requests": 0,
+              "median_session_interval_s": 3.285,
+              "session_interval_n": 8,
+              "requests_from_failed_login_clients": 4,
+              "cart_adds": 0,
+              "checkouts": 0,
+              "waf_requests": 0,
+              "waf_terminated": 0
+            }
+          }
+        }
+      ],
+      "coverage": {
+        "source": "offline_fixture",
+        "app": {
+          "truncated": false
+        },
+        "waf": {
+          "available": false
+        },
+        "joined_app_waf": 0,
+        "app_without_waf_match": 248,
+        "waf_without_app_match": 0,
+        "waf_unjoined_allows": 0,
+        "app_missing_request_id": 0,
+        "waf_missing_request_id": 0,
+        "late_events_possible": true
+      },
+      "proposed_actions": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "type": "observe",
+          "target_ref": "frosty-finds",
+          "route_group": null,
+          "parameters": {},
+          "ttl_seconds": 0,
+          "reversible": true,
+          "requires_approval": false,
+          "rationale": "Keep collecting evidence before changing workload behavior.",
+          "expected_signal": "Compare traffic and health in the next window.",
+          "evidence_refs": [
+            "catalog",
+            "login",
+            "traffic"
+          ]
+        }
+      ],
+      "sandbox_results": [
+        {
+          "action_id": "60e3af05-aa22-5594-aa8d-1d011aebb17c:observe",
+          "kind": "prediction",
+          "method": "none",
+          "window": {
+            "start": "2026-12-17T10:28:00+00:00",
+            "end": "2026-12-17T10:29:00+00:00"
+          },
+          "coverage": {
+            "sample_n": 97,
+            "observed_requests": 97
+          },
+          "estimate": null,
+          "cache_observation": null,
+          "status": "observe",
+          "reason": "no_workload_change"
+        }
+      ]
+    }
+  }
+]

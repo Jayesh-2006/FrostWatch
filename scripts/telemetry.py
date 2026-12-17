@@ -28,7 +28,7 @@ def main():
     session = session_for(args.profile)
     outputs = Deployment.load(session, workload).outputs
     provider = CloudWatchEvidence(session.client("logs"), outputs["AppLogGroup"], outputs["WafLogGroup"],
-                                  outputs["WebAclArn"], outputs["ApiStage"])
+                                  outputs["WebAclArn"], outputs["ApiStage"], outputs["RestApiId"])
     evidence = provider.query(window, workload)
     result = {"summary": evidence.summary, "minutes": evidence.minutes}
     if args.persist:

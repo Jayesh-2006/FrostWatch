@@ -4,12 +4,19 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { parseImportedText } from "../src/services/dataLoader.ts";
+import {
+  parseImportedText,
+  submitOperatorDecision,
+  toggleWorkloadPause,
+} from "../src/services/dataLoader.ts";
 import {
   deriveSnowLevel,
   formatDelta,
   formatPercent,
+  formatRemainingUntil,
   formatUtcTime,
+  isCacheEstimate,
+  isRateEstimate,
   labelActionType,
   labelIncidentType,
 } from "../src/utils/formatters.ts";
@@ -17,42 +24,89 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.resolve(__dirname, "../src/fixtures");
 
-test("saved evaluation fixture conforms to INCIDENT_CONTRACT v1", () => {
-  const evalRows = JSON.parse(
-    fs.readFileSync(path.join(FIXTURES_DIR, "evaluationComparison.json"), "utf8")
+test("saved P1.8 refinement fixture preserves suites and sandbox_results", () => {
+  const rows = JSON.parse(
+    fs.readFileSync(path.join(FIXTURES_DIR, "refinementMicro.json"), "utf8")
   );
-  assert.equal(evalRows.length, 6);
-  assert.equal(evalRows[0].decision, "normal");
-  assert.equal(evalRows[0].incident, undefined);
+  assert.equal(rows.length, 10);
 
-  const jsonlText = evalRows.map((r: unknown) => JSON.stringify(r)).join("\n");
-  const parsed = parseImportedText(jsonlText, "intelligence-evidence-comparison.jsonl");
-  assert.equal(parsed.telemetry, null);
-  assert.equal(parsed.evaluations.length, 6);
+  const jsonlText = rows.map((r: unknown) => JSON.stringify(r)).join("\n");
+  const parsed = parseImportedText(jsonlText, "refinement-micro.jsonl");
+  assert.equal(parsed.evaluations.length, 10);
 
-  const anomalies = parsed.evaluations.filter((e) => e.incident !== null);
-  assert.equal(anomalies.length, 5);
   const uniqueKeys = new Set(parsed.evaluations.map((e) => e.record_key));
-  assert.equal(uniqueKeys.size, 6);
+  assert.equal(uniqueKeys.size, 10);
 
-  for (const item of anomalies) {
-    const inc = item.incident!;
-    assert.equal(inc.schema_version, 1);
-    assert.equal(inc.workload_id, "frosty-finds");
-    assert.ok(["PLANNED", "OBSERVED"].includes(inc.state));
-    assert.equal(inc.evidence.length, 3);
-    assert.deepEqual(
-      inc.evidence.map((b) => b.id),
-      ["traffic", "login", "catalog"]
-    );
-    assert.equal(inc.proposed_actions[0].type, "observe");
-  }
+  const heldOutFlood = parsed.evaluations.find(
+    (e) => e.suite === "held_out" && e.scenario === "flood"
+  );
+  assert.ok(heldOutFlood?.incident);
+  assert.equal(heldOutFlood.incident.state, "PLANNED");
+  const rateSandbox = heldOutFlood.incident.sandbox_results?.find((s) =>
+    s.action_id.endsWith(":rate_login")
+  );
+  assert.ok(rateSandbox);
+  assert.equal(rateSandbox.method, "rolling_rate_replay");
+  assert.equal(rateSandbox.reason, "synthetic_identity_cannot_clear_source_ip_rule");
+  assert.ok(isRateEstimate(rateSandbox.estimate));
+  assert.equal(rateSandbox.estimate.suspicious_proxy_reduced, 26);
 
-  const snow = deriveSnowLevel(parsed.evaluations);
-  assert.equal(snow.level, "Snowstorm");
+  const heldOutSlow = parsed.evaluations.find(
+    (e) => e.suite === "held_out" && e.scenario === "slow"
+  );
+  const cacheSandbox = heldOutSlow?.incident?.sandbox_results?.find((s) =>
+    s.action_id.endsWith(":cache_catalog")
+  );
+  assert.ok(cacheSandbox);
+  assert.ok(isCacheEstimate(cacheSandbox.estimate));
+  assert.ok(cacheSandbox.cache_observation);
+  assert.equal(cacheSandbox.cache_observation.source, "isolated_storefront");
 });
 
-test("parseImportedText handles telemetry capture JSON and additive P1.8+ fields", () => {
+test("saved P1.9-P1.11 mock lifecycle fixture covers approval, execution, verification, rollback, and NEEDS_REVIEW", () => {
+  const cases = JSON.parse(
+    fs.readFileSync(path.join(FIXTURES_DIR, "responseLifecycleReplay.json"), "utf8")
+  );
+  assert.equal(cases.length, 6);
+  const states = cases.map((c: { incident: { state: string } }) => c.incident.state);
+  assert.deepEqual(states, [
+    "PENDING_APPROVAL",
+    "EXPIRED",
+    "REJECTED",
+    "RESOLVED",
+    "ROLLED_BACK",
+    "NEEDS_REVIEW",
+  ]);
+
+  const resolved = cases[3].incident;
+  assert.equal(resolved.execution.status, "confirmed");
+  assert.equal(resolved.verification.status, "recovered");
+  assert.ok(resolved.verification.before_after.before);
+  assert.ok(resolved.verification.before_after.after);
+  assert.ok(resolved.incident_report);
+  assert.ok(resolved.audit_events.length >= 4);
+
+  const rolledBack = cases[4].incident;
+  assert.equal(rolledBack.verification.status, "regression");
+  assert.equal(rolledBack.rollback.status, "restored");
+  assert.equal(rolledBack.verification.rollback_verified, true);
+
+  const needsReview = cases[5].incident;
+  assert.equal(needsReview.rollback.status, "failed");
+  const snow = deriveSnowLevel(
+    cases.map((c: { scenario: string; decision: "anomaly"; incident: unknown }, idx: number) => ({
+      record_key: `mock::${idx}`,
+      scenario: c.scenario,
+      decision: c.decision,
+      provenance: "mock_lifecycle_replay",
+      source_label: "mock",
+      incident: c.incident,
+    }))
+  );
+  assert.equal(snow.level, "Whiteout");
+});
+
+test("parseImportedText handles telemetry capture JSON and rejects invalid files", () => {
   const foundationRaw = fs.readFileSync(
     path.join(FIXTURES_DIR, "foundationTelemetry.json"),
     "utf8"
@@ -61,42 +115,69 @@ test("parseImportedText handles telemetry capture JSON and additive P1.8+ fields
   assert.equal(telBundle.evaluations.length, 0);
   assert.ok(telBundle.telemetry);
   assert.equal(telBundle.telemetry.minutes.length, 12);
-  assert.equal(telBundle.telemetry.summary.app_requests, 31);
 
-  const evalRows = JSON.parse(
-    fs.readFileSync(path.join(FIXTURES_DIR, "evaluationComparison.json"), "utf8")
-  );
-  const floodIncident = structuredClone(evalRows[3].incident);
-  floodIncident.state = "PENDING_APPROVAL";
-  floodIncident.validation = {
-    status: "validated",
-    sample_count: 72,
-    candidate_comparisons: [
-      {
-        action_id: floodIncident.proposed_actions[1].action_id,
-        verdict: "accepted",
-        estimated_legit_impact_pct: 0.0,
-        suspicious_restricted_pct: 94.4,
-      },
-    ],
-  };
-  floodIncident.policy = {
-    decision: "RequestApproval",
-    proposal_digest: "sha256:abc123",
-  };
-  const importedExt = parseImportedText(JSON.stringify(floodIncident), "p1_8_incident.json");
-  assert.equal(importedExt.evaluations.length, 1);
-  assert.equal(importedExt.evaluations[0].incident?.validation?.sample_count, 72);
-  assert.equal(importedExt.evaluations[0].incident?.policy?.decision, "RequestApproval");
-});
-
-test("parseImportedText rejects empty or invalid files", () => {
   assert.throws(() => parseImportedText("   ", "empty.json"), /empty/i);
   assert.throws(() => parseImportedText("{not-json", "bad.jsonl"), /Invalid JSON/);
   assert.throws(() => parseImportedText('{"foo": 1}', "unknown.json"), /No valid Frostwatch/);
 });
 
-test("formatters handle null metrics and deltas cleanly", () => {
+test("authenticated operator API helpers enforce bearer token and never fake responses", async () => {
+  await assert.rejects(
+    () =>
+      submitOperatorDecision({
+        baseUrl: "https://api.example.invalid",
+        incidentId: "inc-1",
+        proposalDigest: "abc",
+        decision: "approve",
+        bearerToken: "",
+      }),
+    /bearer token/i
+  );
+
+  await assert.rejects(
+    () =>
+      toggleWorkloadPause({
+        baseUrl: "https://api.example.invalid",
+        workloadId: "frosty-finds",
+        paused: true,
+        bearerToken: "",
+      }),
+    /bearer token/i
+  );
+
+  const origFetch = globalThis.fetch;
+  let capturedInit: RequestInit | undefined;
+  let capturedUrl = "";
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedInit = init;
+    return new Response(
+      JSON.stringify({ error: "approval_digest_mismatch", message: "Digest mismatch" }),
+      { status: 409, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () =>
+        submitOperatorDecision({
+          baseUrl: "https://api.example.invalid/",
+          incidentId: "inc-1",
+          proposalDigest: "deadbeef",
+          decision: "approve",
+          bearerToken: "jwt-token",
+        }),
+      /Digest mismatch/
+    );
+    assert.equal(capturedUrl, "https://api.example.invalid/incidents/inc-1/approve");
+    assert.equal(capturedInit?.method, "POST");
+    assert.equal(capturedInit?.body, JSON.stringify({ proposal_digest: "deadbeef" }));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("formatters handle null metrics, deltas, and approval expiry", () => {
   assert.equal(formatUtcTime(null), "—");
   assert.equal(formatPercent(null), "—");
   assert.equal(formatPercent(0.75, 0), "75%");
@@ -107,4 +188,9 @@ test("formatters handle null metrics and deltas cleanly", () => {
     label: "+48 (3.0×)",
     direction: "up",
   });
+  assert.equal(formatRemainingUntil("2020-01-01T00:00:00Z", Date.now()).expired, true);
+  assert.equal(
+    formatRemainingUntil(new Date(1_000_000 + 95_000).toISOString(), 1_000_000).label,
+    "1m 35s remaining"
+  );
 });

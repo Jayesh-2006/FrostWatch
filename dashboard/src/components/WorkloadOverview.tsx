@@ -43,13 +43,40 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
   const isLiveApi = provenance === "live_api";
   const telemetryTag = isLiveApi ? "LIVE API" : "CAPTURED AWS SNAPSHOT";
 
-  const anomalyCount = evaluations.filter((e) => e.decision === "anomaly" || e.decision === "duplicate").length;
-  const plannedCount = evaluations.filter((e) => e.incident?.state === "PLANNED").length;
-  const bedrockCount = evaluations.filter((e) => e.incident?.analysis_source === "bedrock").length;
-  const rulesCount = evaluations.filter((e) => e.incident?.analysis_source === "rules").length;
+  const anomalyCount = evaluations.filter(
+    (e) => e.decision === "anomaly" || e.decision === "duplicate"
+  ).length;
+  const attentionCount = evaluations.filter(
+    (e) =>
+      e.incident &&
+      ["PENDING_APPROVAL", "APPLYING", "VERIFYING", "ROLLING_BACK", "NEEDS_REVIEW"].includes(
+        e.incident.state
+      )
+  ).length;
+  const bedrockCount = evaluations.filter(
+    (e) => e.incident?.analysis_source === "bedrock"
+  ).length;
+  const rulesCount = evaluations.filter(
+    (e) => e.incident?.analysis_source === "rules"
+  ).length;
 
   return (
     <section aria-label="Workload health overview" className="space-y-3">
+      {provenance === "mock_lifecycle_replay" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-fuchsia-300 bg-fuchsia-50 px-4 py-2.5 text-xs text-fuchsia-950">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-fuchsia-700" />
+            <span>
+              <strong>Isolated Mock Harness Replay (P1.9–P1.11):</strong> Incident lifecycle
+              states below were produced locally by{" "}
+              <span className="font-mono">frostwatch.response.Response</span> against mocked
+              WAFv2/DynamoDB adapters — <strong>not</strong> live AWS execution. Telemetry KPIs
+              above still show the static captured AWS snapshot.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Registered Workload Posture Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-4">
@@ -101,7 +128,6 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
 
       {/* 5-Card Operational KPI Grid */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {/* Card 1: Observed Traffic & Edge Split */}
         <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -145,7 +171,6 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
           </dl>
         </div>
 
-        {/* Card 2: Latency p95 */}
         <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -183,7 +208,6 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
           </dl>
         </div>
 
-        {/* Card 3: Error & Funnel Signals */}
         <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -219,11 +243,10 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
           </dl>
         </div>
 
-        {/* Card 4: Investigation Queue */}
         <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Evaluations Queue
+              Incident Queue
             </span>
             <ShieldAlert className="h-3.5 w-3.5 text-slate-400" />
           </div>
@@ -232,12 +255,12 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
               {anomalyCount}
             </span>
             <span className="text-xs text-slate-500">
-              anomalies ({plannedCount} planned)
+              incidents ({attentionCount} active/gated)
             </span>
           </div>
           <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[11px]">
             <div className="flex justify-between">
-              <dt className="text-slate-500">Total Runs</dt>
+              <dt className="text-slate-500">Total Rows</dt>
               <dd className="font-mono font-medium text-slate-800">{evaluations.length}</dd>
             </div>
             <div className="flex justify-between">
@@ -253,7 +276,6 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
           </dl>
         </div>
 
-        {/* Card 5: Telemetry Coverage & Integrity */}
         <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">

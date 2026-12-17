@@ -1,5 +1,6 @@
 import type {
   IncidentRecord,
+  SandboxResult,
   TelemetryCapture,
   WatcherDecision,
   WatcherEvaluationEntry,
@@ -34,9 +35,28 @@ function isTelemetryCapture(value: unknown): value is TelemetryCapture {
   );
 }
 
+function isSandboxReplayList(value: unknown): value is Array<{
+  suite?: string;
+  scenario?: string;
+  results?: SandboxResult[];
+  sandbox_results?: SandboxResult[];
+}> {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        (Array.isArray((item as Record<string, unknown>).sandbox_results) ||
+          Array.isArray((item as Record<string, unknown>).results))
+    )
+  );
+}
+
 /**
- * Parse local artifacts emitted by `python -m scripts.investigate` (.jsonl / .json)
- * or `python -m scripts.telemetry` (.json).
+ * Parse local artifacts emitted by `python -m scripts.investigate` (.jsonl / .json),
+ * `python -m scripts.telemetry` (.json), or Response lifecycle JSON exports.
  */
 export function parseImportedText(rawText: string, fileName: string): ImportedBundle {
   const trimmed = rawText.trim();
@@ -44,7 +64,6 @@ export function parseImportedText(rawText: string, fileName: string): ImportedBu
     throw new Error("Selected file is empty.");
   }
 
-  // Try single JSON object/array first.
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed = JSON.parse(trimmed) as unknown;
@@ -55,6 +74,11 @@ export function parseImportedText(rawText: string, fileName: string): ImportedBu
           sourceName: fileName,
         };
       }
+      if (isSandboxReplayList(parsed)) {
+        throw new Error(
+          `${fileName} contains standalone sandbox_results without full incident envelopes. Import the full investigation JSONL (e.g., refinement-micro.jsonl) or an incident JSON.`
+        );
+      }
       if (Array.isArray(parsed)) {
         const evaluations = parseLines(parsed, fileName);
         return { evaluations, telemetry: null, sourceName: fileName };
@@ -63,7 +87,10 @@ export function parseImportedText(rawText: string, fileName: string): ImportedBu
         const evaluations = parseLines([parsed], fileName);
         return { evaluations, telemetry: null, sourceName: fileName };
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("standalone sandbox_results")) {
+        throw err;
+      }
       // Fall through to JSONL line-by-line parsing.
     }
   }
@@ -106,11 +133,14 @@ function parseLines(rows: unknown[], fileName: string): WatcherEvaluationEntry[]
 
     if (typeof obj.decision === "string") {
       const inc = isIncidentRecord(obj.incident) ? obj.incident : null;
+      const suite = typeof obj.suite === "string" ? obj.suite : undefined;
+      const scenario = typeof obj.scenario === "string" ? obj.scenario : undefined;
       entries.push({
         record_key: inc
-          ? `${inc.incident_id}::${String(obj.scenario ?? idx)}`
-          : `decision::${obj.decision}::${String(obj.scenario ?? idx)}`,
-        scenario: typeof obj.scenario === "string" ? obj.scenario : undefined,
+          ? `${inc.incident_id}::${suite ?? "import"}::${scenario ?? idx}`
+          : `decision::${obj.decision}::${suite ?? "import"}::${scenario ?? idx}`,
+        suite,
+        scenario,
         requests: typeof obj.requests === "number" ? obj.requests : undefined,
         decision: obj.decision as WatcherDecision,
         provenance: "imported_file",
@@ -137,10 +167,31 @@ export interface LiveApiSnapshot {
   fetchedAt: string;
 }
 
+function buildHeaders(bearerToken?: string, jsonBody = false): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (jsonBody) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (bearerToken?.trim()) {
+    headers["Authorization"] = `Bearer ${bearerToken.trim()}`;
+  }
+  return headers;
+}
+
+async function readApiError(res: Response, path: string): Promise<Error> {
+  try {
+    const body = (await res.json()) as { error?: string; message?: string };
+    return new Error(
+      body.message || body.error || `Operator API ${path} returned HTTP ${res.status}`
+    );
+  } catch {
+    return new Error(`Operator API ${path} returned HTTP ${res.status}`);
+  }
+}
+
 /**
- * Optional read-only polling client for the P1.12/P1.13 Operator API defined in PROJECT_SPEC.md:
+ * Authenticated read-only polling client matching docs/PROJECT_SPEC.md section 7:
  * GET /health, GET /workloads/{id}/metrics, GET /incidents.
- * Never fabricates responses if endpoints are not deployed yet.
  */
 export async function fetchLiveOperatorSnapshot(params: {
   baseUrl: string;
@@ -148,15 +199,12 @@ export async function fetchLiveOperatorSnapshot(params: {
   bearerToken?: string;
 }): Promise<LiveApiSnapshot> {
   const base = params.baseUrl.replace(/\/+$/, "");
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (params.bearerToken?.trim()) {
-    headers["Authorization"] = `Bearer ${params.bearerToken.trim()}`;
-  }
+  const headers = buildHeaders(params.bearerToken);
 
   const getJson = async <T>(path: string): Promise<T> => {
     const res = await fetch(`${base}${path}`, { headers });
     if (!res.ok) {
-      throw new Error(`Operator API ${path} returned HTTP ${res.status}`);
+      throw await readApiError(res, path);
     }
     return (await res.json()) as T;
   };
@@ -184,10 +232,16 @@ export async function fetchLiveOperatorSnapshot(params: {
 
   const workload =
     !isTelemetryCapture(metrics) && metrics.workload ? metrics.workload : null;
+  const pausedVal =
+    typeof health.paused === "boolean"
+      ? health.paused
+      : !isTelemetryCapture(metrics) && typeof metrics.paused === "boolean"
+        ? metrics.paused
+        : null;
 
   return {
     healthOk: Boolean(health.ok ?? true),
-    paused: typeof health.paused === "boolean" ? health.paused : null,
+    paused: pausedVal,
     telemetry,
     workload,
     evaluations: rawIncidents.map((inc, idx) => ({
@@ -199,4 +253,84 @@ export async function fetchLiveOperatorSnapshot(params: {
     })),
     fetchedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Fetch detailed incident record via GET /incidents/{id}.
+ */
+export async function fetchLiveIncidentDetail(params: {
+  baseUrl: string;
+  incidentId: string;
+  bearerToken?: string;
+}): Promise<IncidentRecord> {
+  const base = params.baseUrl.replace(/\/+$/, "");
+  const path = `/incidents/${encodeURIComponent(params.incidentId)}`;
+  const res = await fetch(`${base}${path}`, {
+    headers: buildHeaders(params.bearerToken),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  const payload = (await res.json()) as IncidentRecord | { incident: IncidentRecord };
+  return "incident" in payload && payload.incident ? payload.incident : (payload as IncidentRecord);
+}
+
+/**
+ * Submit operator approval or rejection via POST /incidents/{id}/approve or /reject.
+ * Only sends { proposal_digest }; server validates identity & derives all target state.
+ */
+export async function submitOperatorDecision(params: {
+  baseUrl: string;
+  incidentId: string;
+  proposalDigest: string;
+  decision: "approve" | "reject";
+  bearerToken: string;
+}): Promise<IncidentRecord | null> {
+  if (!params.bearerToken.trim()) {
+    throw new Error("Authenticated operator bearer token is required to submit decisions.");
+  }
+  const base = params.baseUrl.replace(/\/+$/, "");
+  const path = `/incidents/${encodeURIComponent(params.incidentId)}/${params.decision}`;
+  const res = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: buildHeaders(params.bearerToken, true),
+    body: JSON.stringify({ proposal_digest: params.proposalDigest }),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  try {
+    const payload = (await res.json()) as IncidentRecord | { incident?: IncidentRecord };
+    if ("incident" in payload && payload.incident) return payload.incident;
+    if ("incident_id" in payload) return payload as IncidentRecord;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Toggle global agent pause / kill switch via POST /workloads/{id}/pause.
+ */
+export async function toggleWorkloadPause(params: {
+  baseUrl: string;
+  workloadId: string;
+  paused: boolean;
+  bearerToken: string;
+}): Promise<{ paused: boolean }> {
+  if (!params.bearerToken.trim()) {
+    throw new Error("Authenticated operator bearer token is required to change pause state.");
+  }
+  const base = params.baseUrl.replace(/\/+$/, "");
+  const path = `/workloads/${encodeURIComponent(params.workloadId)}/pause`;
+  const res = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: buildHeaders(params.bearerToken, true),
+    body: JSON.stringify({ paused: params.paused }),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  const data = (await res.json()) as { paused?: boolean };
+  return { paused: typeof data.paused === "boolean" ? data.paused : params.paused };
 }

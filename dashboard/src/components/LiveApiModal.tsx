@@ -45,7 +45,7 @@ export const LiveApiModal: React.FC<LiveApiModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Connect live operator API"
+      aria-label="Connect authenticated operator API"
       onClick={onClose}
     >
       <div
@@ -63,13 +63,15 @@ export const LiveApiModal: React.FC<LiveApiModalProps> = ({
 
         <div className="flex items-center gap-2 text-slate-800">
           <Radio className="h-4 w-4 text-emerald-700" />
-          <h2 className="text-base font-semibold">Live Operator API Connection (Optional)</h2>
+          <h2 className="text-base font-semibold">Authenticated Operator API (P1.12–P1.13)</h2>
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-          Connects read-only polling to <span className="font-mono">GET /health</span>,{" "}
-          <span className="font-mono">GET /workloads/&#123;id&#125;/metrics</span>, and{" "}
-          <span className="font-mono">GET /incidents</span> when the P1.12/P1.13 Operator API is deployed.
-          Leave disconnected to inspect saved P1.6/P1.7 fixtures and captured telemetry.
+          Polls <span className="font-mono">GET /health</span>,{" "}
+          <span className="font-mono">GET /workloads/&#123;id&#125;/metrics</span>,{" "}
+          <span className="font-mono">GET /incidents</span>, and{" "}
+          <span className="font-mono">GET /incidents/&#123;id&#125;</span>, and unlocks
+          authenticated <span className="font-mono">POST /incidents/&#123;id&#125;/approve|reject</span> and{" "}
+          <span className="font-mono">POST /workloads/&#123;id&#125;/pause</span> when a Cognito/Bearer token is provided.
         </p>
 
         {error && (
@@ -126,13 +128,13 @@ export const LiveApiModal: React.FC<LiveApiModalProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">
-              Operator Bearer Token (Cognito JWT — held in memory only)
+              Operator Bearer Token (Cognito ID/Access JWT — held in memory only)
             </label>
             <input
               type="password"
               value={bearerToken}
               onChange={(e) => setBearerToken(e.target.value)}
-              placeholder="Optional for local dev; required for Cognito-protected API"
+              placeholder="Required for authenticated endpoints and approve/reject/pause actions"
               className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             />
           </div>
@@ -159,7 +161,7 @@ export const LiveApiModal: React.FC<LiveApiModalProps> = ({
               disabled={connecting}
               className="rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              {connecting ? "Connecting..." : "Poll Operator API"}
+              {connecting ? "Connecting..." : "Connect & Poll API"}
             </button>
           </div>
         </form>
