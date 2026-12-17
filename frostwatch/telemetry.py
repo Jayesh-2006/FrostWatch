@@ -1,0 +1,276 @@
+import hashlib
+import hmac
+from ipaddress import ip_address
+import json
+import math
+import re
+from statistics import median
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+from typing import Literal, Protocol
+
+from frostwatch.workload import Workload
+
+
+METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"}
+Source = Literal["app", "waf"]
+
+
+@dataclass(frozen=True)
+class Window:
+    start: datetime
+    end: datetime
+
+    def __post_init__(self):
+        seconds = (self.end - self.start).total_seconds()
+        if (self.start.utcoffset() != timedelta(0) or self.end.utcoffset() != timedelta(0)
+                or any(value.second or value.microsecond for value in (self.start, self.end))
+                or not 60 <= seconds <= 900):
+            raise ValueError("Use a UTC window of 1–15 whole minutes.")
+
+
+@dataclass(frozen=True)
+class RequestEvent:
+    workload_id: str
+    request_id: str | None
+    timestamp: datetime
+    route_group: str
+    method: str
+    source: Source
+    schema_version: int = 1
+    gateway_request_id: str | None = None
+    status: int | None = None
+    latency_ms: float | None = None
+    dependency_latency_ms: float | None = None
+    dependency_error: bool = False
+    client_id: str | None = None
+    session_id: str | None = None
+    login_success: bool | None = None
+    cart_added: bool = False
+    checkout_completed: bool = False
+    degraded_mode: bool = False
+    cache_age_seconds: float | None = None
+    waf_disposition: str | None = None
+    edge_time: datetime | None = None
+    edge_rate_key: str | None = None
+
+
+@dataclass(frozen=True)
+class Evidence:
+    summary: dict
+    minutes: list[dict]
+    samples: dict[datetime, list[RequestEvent]]
+
+
+class EvidenceProvider(Protocol):
+    def query(self, window: Window, workload: Workload) -> Evidence: ...
+
+
+def parse_message(message: str) -> dict:
+    try:
+        value = json.loads(message)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    if isinstance(value.get("message"), (str, dict)) and "event_type" not in value:
+        nested = value["message"]
+        return nested if isinstance(nested, dict) else parse_message(nested)
+    return value
+
+
+def correlation_id(value) -> str | None:
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_+/=-]{8,80}", value) else None
+
+
+def pseudonym(value) -> str | None:
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        return None
+    return hashlib.sha256(value.encode()).hexdigest()[:24]
+
+
+def number(value, *, ceiling=120_000) -> float | None:
+    if type(value) in (int, float) and 0 <= value <= ceiling:
+        return float(value)
+    return None
+
+
+def method_name(value) -> str:
+    return value if isinstance(value, str) and value in METHODS else "UNKNOWN"
+
+
+def normalize_app(record: dict, workload: Workload) -> RequestEvent | None:
+    if (record.get("event_type") != "request" or record.get("schema_version") != 1
+            or record.get("workload_id") != workload.workload_id):
+        return None
+    try:
+        stamp = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
+        if stamp.utcoffset() != timedelta(0):
+            return None
+    except (KeyError, ValueError, AttributeError):
+        return None
+    status = record.get("status")
+    if type(status) is not int or not 100 <= status <= 599:
+        return None
+    group = record.get("route_group")
+    return RequestEvent(
+        workload.workload_id, correlation_id(record.get("request_id")), stamp,
+        group if isinstance(group, str) and group in workload.routes else "unknown",
+        method_name(record.get("method")), "app", gateway_request_id=correlation_id(record.get("gateway_request_id")),
+        status=status, latency_ms=number(record.get("latency_ms")),
+        dependency_latency_ms=number(record.get("dependency_latency_ms")),
+        dependency_error=record.get("dependency_error") is True,
+        client_id=pseudonym(record.get("client_id")), session_id=pseudonym(record.get("session_id")),
+        login_success=record.get("login_success") if type(record.get("login_success")) is bool else None,
+        cart_added=record.get("cart_added") is True, checkout_completed=record.get("checkout_completed") is True,
+        degraded_mode=record.get("degraded_mode") is True,
+        cache_age_seconds=number(record.get("cache_age_seconds"), ceiling=604_800),
+    )
+
+
+def normalize_waf(record: dict, workload: Workload, stage: str = "",
+                  replay_secret: bytes | None = None) -> RequestEvent | None:
+    http = record.get("httpRequest")
+    action, raw_stamp = record.get("action"), record.get("timestamp")
+    if (not isinstance(http, dict) or action not in ("ALLOW", "BLOCK", "CAPTCHA", "CHALLENGE")
+            or type(raw_stamp) is not int or not 0 <= raw_stamp <= 4_102_444_800_000):
+        return None
+    uri = http.get("uri")
+    path = uri if isinstance(uri, str) else ""
+    if stage and path.startswith(f"/{stage}/"):
+        path = path[len(stage) + 1:]
+    request_id = correlation_id(http.get("requestId"))
+    replay_key = None
+    if replay_secret and isinstance(http.get("clientIp"), str):
+        try:
+            replay_key = hmac.digest(replay_secret, ip_address(http["clientIp"]).packed, "sha256").hex()
+        except ValueError:
+            pass
+    return RequestEvent(
+        workload.workload_id, request_id, datetime.fromtimestamp(raw_stamp / 1000, timezone.utc),
+        workload.route_group(path), method_name(http.get("httpMethod")), "waf",
+        gateway_request_id=request_id, waf_disposition=action, edge_rate_key=replay_key,
+    )
+
+
+def percentile95(values: list[float]) -> float | None:
+    return sorted(values)[math.ceil(len(values) * 0.95) - 1] if values else None
+
+
+def deduplicate(rows: list[RequestEvent]) -> list[RequestEvent]:
+    seen = set()
+    result = []
+    for row in rows:
+        key = row.gateway_request_id or row.request_id
+        if key is None or key not in seen:
+            result.append(row)
+        if key is not None:
+            seen.add(key)
+    return result
+
+
+def summarize(app: list[RequestEvent], edge: list[RequestEvent]) -> dict:
+    latency = [row.latency_ms for row in app if row.latency_ms is not None]
+    dependency = [row.dependency_latency_ms for row in app if row.dependency_latency_ms is not None]
+    dispositions = Counter(row.waf_disposition for row in edge)
+    status = Counter(row.status for row in app)
+    clients = Counter(row.client_id for row in app if row.client_id)
+    sessions = defaultdict(list)
+    seconds = Counter(row.timestamp.second for row in app)
+    for row in app:
+        if identity := row.session_id or row.client_id:
+            sessions[identity].append(row.timestamp)
+    intervals_by_client = {}
+    for identity, stamps in sessions.items():
+        ordered = sorted(stamps)
+        intervals_by_client[identity] = [(right - left).total_seconds() for left, right in zip(ordered, ordered[1:])]
+    intervals = [gap for gaps in intervals_by_client.values() for gap in gaps]
+    rapid_repeat_requests = sum(len(gaps) + 1 for gaps in intervals_by_client.values()
+                                if len(gaps) >= 7 and median(gaps) <= 6)
+    failures = sum(count for code, count in status.items() if code >= 500)
+    app_errors = sum(count for code, count in status.items() if code >= 400)
+    return {
+        "app_requests": len(app), "app_4xx": app_errors - failures, "app_5xx": failures,
+        "app_error_rate": round(failures / len(app), 6) if app else None,
+        "app_p95_ms": percentile95(latency), "app_latency_n": len(latency),
+        "dependency_p95_ms": percentile95(dependency), "dependency_latency_n": len(dependency),
+        "dependency_errors": sum(row.dependency_error for row in app),
+        "login_failures": sum(row.login_success is False for row in app),
+        "login_outcomes": sum(row.login_success is not None for row in app),
+        "median_session_interval_s": round(median(intervals), 3) if intervals else None,
+        "session_interval_n": len(intervals),
+        "peak_second_requests": max(seconds.values(), default=0),
+        "rapid_repeat_requests": rapid_repeat_requests,
+        "cart_added": sum(row.cart_added for row in app),
+        "checkout_completed": sum(row.checkout_completed for row in app),
+        "distinct_app_clients": len(clients), "app_requests_with_client": sum(clients.values()),
+        "top_app_client_requests": max(clients.values(), default=0),
+        "top_two_app_client_requests": sum(count for _, count in clients.most_common(2)),
+        "waf_requests": len(edge), "waf_allowed": dispositions["ALLOW"],
+        "waf_terminated": len(edge) - dispositions["ALLOW"],
+    }
+
+
+def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
+              waf_rows: list[RequestEvent], coverage: dict) -> Evidence:
+    app = deduplicate([row for row in app_rows if window.start <= row.timestamp < window.end])
+    edge = deduplicate([row for row in waf_rows if window.start <= row.timestamp < window.end])
+    edges = {row.gateway_request_id: row for row in edge if row.gateway_request_id}
+    linked = {
+        key for row in app if (key := row.gateway_request_id or row.request_id) in edges
+    }
+    app = [replace(row, waf_disposition=edges[key].waf_disposition,
+                   edge_time=edges[key].timestamp,
+                   edge_rate_key=edges[key].edge_rate_key if row.route_group == edges[key].route_group else None)
+           if (key := row.gateway_request_id or row.request_id) in edges else row for row in app]
+    edge_only = [row for row in edge if row.waf_disposition != "ALLOW" and row.gateway_request_id not in linked]
+    # Allowed edge records do not prove that the application received the request.
+    population = app + edge_only
+    by_minute = defaultdict(list)
+    edge_minute = defaultdict(list)
+    for row in population:
+        by_minute[row.timestamp.replace(second=0, microsecond=0)].append(row)
+    for row in edge:
+        edge_minute[row.timestamp.replace(second=0, microsecond=0)].append(row)
+
+    samples, minutes = {}, []
+    each = window.start
+    while each < window.end:
+        rows = by_minute[each]
+        ranked = sorted(rows, key=lambda row: hashlib.sha256(
+            f"{row.timestamp.isoformat()}:{row.request_id}".encode(),
+        ).digest())
+        samples[each] = ranked[:workload.sample_limit_per_minute]
+        minute_app = [row for row in rows if row.source == "app"]
+        minute_edge = edge_minute[each]
+        routes = set(row.route_group for row in minute_app + minute_edge)
+        failed_login_clients = {row.client_id for row in minute_app if row.login_success is False and row.client_id}
+        route_metrics = {}
+        for group in sorted(routes):
+            route_app = [row for row in minute_app if row.route_group == group]
+            route_metrics[group] = {
+                **summarize(route_app, [row for row in minute_edge if row.route_group == group]),
+                "requests_from_failed_login_clients": sum(row.client_id in failed_login_clients for row in route_app),
+            }
+        minutes.append({
+            "start": each.isoformat(), "end": (each + timedelta(minutes=1)).isoformat(),
+            **summarize(minute_app, minute_edge),
+            "observed_requests": len(rows), "sample_n": len(samples[each]),
+            "routes": route_metrics,
+        })
+        each += timedelta(minutes=1)
+
+    return Evidence({
+        "window_start": window.start.isoformat(), "window_end": window.end.isoformat(),
+        **summarize(app, edge), "observed_requests": len(population),
+        "sample_n": sum(len(rows) for rows in samples.values()),
+        "coverage": {**coverage, "joined_app_waf": sum(row.waf_disposition is not None for row in app),
+                     "app_without_waf_match": sum(row.waf_disposition is None for row in app),
+                     "waf_without_app_match": len(edge) - len(linked),
+                     "waf_unjoined_allows": sum(row.waf_disposition == "ALLOW" and row.gateway_request_id not in linked
+                                                for row in edge),
+                     "app_missing_request_id": sum(row.request_id is None for row in app),
+                     "waf_missing_request_id": sum(row.request_id is None for row in edge),
+                     "late_events_possible": True},
+    }, minutes, samples)

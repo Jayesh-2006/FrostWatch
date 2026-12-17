@@ -1,0 +1,13 @@
+# Install planning package
+1. Extract into a temporary folder. Copy docs/PROJECT_SPEC.md, ROADMAP.md, STATUS.md, DEMO_APP_CONTRACT.md into your repo docs/ alongside your original blueprint. Review any conflicts instead of overwriting existing docs.
+2. Append AGENTS.append.md contents to existing AGENTS.md (one time). Preserve AWS Agent Toolkit rules and other agent files. No direct modifications have been made to your PC or repo by this package.
+3. Open repo in Codex; start Antigravity in a separate worktree if possible. Both read the shared contract; no concurrent edits to the same files. Do not let Antigravity provision the live AWS stack.
+4. Choose a batch range and send to Codex. Suggested first range P1.0–P1.4; Codex may build against a placeholder while Antigravity works, and integrate once app is merged.
+ 
+## Codex prompt (example)
+Read AGENTS.md and all Frostwatch docs, including DEMO_APP_CONTRACT. Execute P1.0–P1.4 in one continuous run, no intermediate confirmations for ordinary engineering. Antigravity owns demo_store; inspect its handoff if available, otherwise use a clearly labeled minimal placeholder for AWS infrastructure/telemetry and leave P1.2 pending integration. You own the Frostwatch engine, infrastructure, simulator and deployment. Verify the existing AWS project identity/permissions first, keep actual AWS usage bounded, do not upgrade account or enable advanced features. Use minimal smoke tests along the way; document exact results and blockers in STATUS.md. Do not invent successful live tests. Keep independent engine/config contracts. Don't commit/push unless specifically requested.
+ 
+## Antigravity prompt (example)
+Read docs/DEMO_APP_CONTRACT.md and relevant PROJECT_SPEC.md sections. Implement only demo_store/ (storefront and Lambda-compatible Python backend), with fake products/users, standard request telemetry, controllable database latency, safe last-known catalog fallback and required config/data interfaces. This is the protected demo workload, not Frostwatch engine/dashboard. Do not provision AWS resources, change AGENTS.md or modify Codex-owned files. Use local fixtures for smoke checks. Follow the API/telemetry contract exactly. Deliver README with handler, dependencies, build command, environment variables and seed instructions. Report contract conflicts before making changes. No real payments, credentials, external targets or unrelated changes.
+ 
+Original blueprint remains source of overall intent; these docs are the revised implementation baseline for Phase 1. Changes: independent engine and explicit application contract, three primary incidents only, every live mitigation approved, multiple candidate comparison and mandatory rollback; no feature expansion except the stated core.
