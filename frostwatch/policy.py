@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
-import re
-
+from frostwatch.rate_scope import change_path
 from frostwatch.sandbox import COLLATERAL_LIMIT, scope_error
 from frostwatch.workload import Workload
 
@@ -31,16 +30,6 @@ def canonical(value) -> str:
 
 def digest(value) -> str:
     return sha256(canonical(value).encode()).hexdigest()
-
-
-def change_path(workload: Workload, scope: str) -> str:
-    path = workload.routes[scope]
-    if not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)+", path):
-        raise ValueError("unsafe_registered_path")
-    for group, other in workload.routes.items():
-        if group != scope and (path == other or path.startswith(other + "/") or other.startswith(path + "/")):
-            raise ValueError("overlapping_registered_routes")
-    return path
 
 
 @dataclass(frozen=True)

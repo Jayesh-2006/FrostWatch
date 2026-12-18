@@ -6,7 +6,8 @@ import re
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-from frostwatch.policy import change_path, digest
+from frostwatch.policy import digest
+from frostwatch.rate_scope import rate_scope
 from frostwatch.response_types import Snapshot, StaleTarget
 from frostwatch.sandbox import scope_error
 from infrastructure.app_config import read
@@ -61,29 +62,19 @@ class RegionalRateLimit:
         if scope_error(self.workload, proposal) or proposal["type"] != "waf_rate_limit":
             raise ValueError("invalid_waf_proposal")
         scope = proposal["route_group"]
-        path = change_path(self.workload, scope)
-        # WAF URI logs for REST stages can include the stage prefix. The ACL is
-        # registered against this stage, so both forms denote this workload route.
-        paths = [path, f"/{self.stage}{path}"]
-        for group, other in self.workload.routes.items():
-            if group != scope and any(p == other or p.startswith(other + "/") or other.startswith(p + "/")
-                                      for p in paths):
-                raise ValueError("stage_path_overlaps_another_route")
+        match = rate_scope(self.workload, scope, self.stage)
         acl, token = self._read()
         rules = acl.get("Rules", [])
         name = "frostwatch-" + digest(proposal["action_id"])[:32]
         if any(rule["Name"].startswith("frostwatch-") for rule in rules):
             raise ValueError("owned_waf_rule_already_present")
-        methods = {"login": "POST", "catalog": "GET"}
-        matches = [_match("UriPath", p) for p in paths]
-        if scope == "catalog":
-            matches.extend(_match("UriPath", p + "/", "STARTS_WITH") for p in paths)
+        matches = [_match("UriPath", path, position) for position, path in match.paths]
         rule = {
             "Name": name, "Priority": max((rule["Priority"] for rule in rules), default=-1) + 1,
             "Statement": {"RateBasedStatement": {
                 "Limit": proposal["parameters"]["requests_per_minute"], "EvaluationWindowSec": 60,
                 "AggregateKeyType": "IP", "ScopeDownStatement": {"AndStatement": {"Statements": [
-                    _match("Method", methods[scope]), {"OrStatement": {"Statements": matches}},
+                    _match("Method", match.method), {"OrStatement": {"Statements": matches}},
                 ]}},
             }},
             "Action": {"Block": {}},

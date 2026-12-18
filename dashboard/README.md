@@ -8,7 +8,6 @@ Independent security and reliability operations console for **Frostwatch** (`ap-
 
 ```text
 dashboard/
-  .env.example
   .gitignore
   README.md
   index.html
@@ -32,7 +31,6 @@ dashboard/
       evaluationComparison.json  # Saved baseline analyst evaluation (.local/intelligence-evidence-comparison.jsonl)
       savedFixtures.ts
     services/
-      cognitoAuth.ts             # Cognito Hosted UI S256 PKCE OAuth2 client, JWT access-token decoder & session helpers
       dataLoader.ts              # JSON/JSONL capture importer & authenticated Operator API client
     utils/
       formatters.ts
@@ -60,9 +58,9 @@ npm run dev
 # Serves at http://localhost:5174/ (distinct from demo_store storefront on port 5173)
 ```
 
-To pre-populate the Operator API endpoint and Cognito Hosted UI configuration locally without modifying source files, set `VITE_*` variables in process environment or an uncommitted `.env.local` (never commit secrets or tokens). See [`.env.example`](.env.example).
+For saved fixtures, use the Vite development server. For live operation, build the dashboard and run the local AWS-backed service as described below.
 
-The current AWS deployment supports this local origin and callback. See the [operator runbook](../docs/OPERATOR_RUNBOOK.md#connect-the-dashboard) for the exact stack-output setup. Vite requires port 5174 so Cognito and API Gateway see the registered origin.
+See the [operator runbook](../docs/OPERATOR_RUNBOOK.md#connect-the-dashboard) for the local live setup.
 
 ### Unit Tests & Production Build
 
@@ -93,86 +91,19 @@ Every header badge and panel separates saved/mocked datasets from Live Operator 
 
 ---
 
-## 4. Cognito Authentication & Live Operator API Integration
+## 4. Local live operator
 
-### Authentication Flow
+Build the dashboard and start the local operator from the repository root:
 
-- **Cognito Authorization Code + S256 PKCE**:
-  - Redirects to Cognito `OperatorLoginUrl` (`/oauth2/authorize`) with `response_type=code`, `scope=openid aws.cognito.signin.user.admin`, `code_challenge_method=S256`, random `code_challenge`, and `state`.
-  - Exchanges the returned authorization `code` at `OperatorTokenUrl` (`/oauth2/token`).
-  - Only transient PKCE verifier/state is written to `sessionStorage` during the OAuth redirect and removed immediately after exchange.
-- **Access Token Enforcement (`token_use=access`)**:
-  - Sends Cognito **access tokens** (`Authorization: Bearer <access_token>`) on all Operator API calls.
-  - Decodes JWT claims in memory and immediately rejects ID tokens (`token_use=id`) or expired JWTs before requests are sent.
-  - Tokens are held strictly in React state (in memory only) and cleared automatically on expiration, `HTTP 401`, or **Sign Out** (with best-effort `POST /oauth2/revoke` for any in-memory refresh token).
-- **Polling Guardrails**:
-  - Minimum polling interval is **30 seconds** (`30s`, `60s`, or `120s`).
-  - Recurring polling stops immediately on `HTTP 401` (session expiration), `HTTP 403` on reads, **Sign Out**, or when `document.hidden` is true.
-  - Empty live telemetry (`telemetry: null`) and empty live incident lists (`incidents: []`) render truthfully without falling back to stale fixture values.
+```powershell
+npm --prefix dashboard ci
+npm --prefix dashboard run build
+python -m scripts.operator_local
+```
 
-### Operator API Endpoints & Permission Matrix
+Open `http://localhost:5174/` and select **Connect Live**. The backend uses the existing authenticated AWS profile for reads, exact proposal decisions and pause. No user registration or sign-in is required. The backend serves the dashboard and `/operator` API together on loopback, checks the local browser origin for mutation requests, and records the AWS caller in the existing decision journal. Approve and reject use the same Response/Cedar lifecycle as the deployed API. The public API remains protected by its existing authorization configuration.
 
-| Endpoint | Method | Role Required | Dashboard Behavior |
-|---|---|---|---|
-| `/health` | `GET` | `readers` or `operators` | Reads `{ ok, paused, live_apply_enabled }` and prominently displays backend `live_apply_enabled` state. |
-| `/workloads/{id}/metrics` | `GET` | `readers` or `operators` | Reads `{ telemetry, workload, paused }`; supports `telemetry: null` before first capture. |
-| `/incidents` | `GET` | `readers` or `operators` | Lists up to 20 recent live incidents. |
-| `/incidents/{id}` | `GET` | `readers` or `operators` | Loads detailed projection on selection; surfaces `401`/`403`/`404`/`503` errors honestly. |
-| `/incidents/{id}/approve` | `POST` | `operators` only | Sends `{ proposal_digest }`. Disabled unless role is `operators`, `live_apply_enabled === true`, `paused !== true`, state is `PENDING_APPROVAL`, and approval window has not expired. |
-| `/incidents/{id}/reject` | `POST` | `operators` only | Sends `{ proposal_digest }`. Enabled for `operators` on unexpired `PENDING_APPROVAL` incidents even when `live_apply_enabled === false`. |
-| `/workloads/{id}/pause` | `POST` | `operators` only | Sends `{ paused }`. Disabled for `readers` with explanatory UI hint. |
 
----
+## 5. Deployment
 
-## 5. Deployment Preparation (AWS Amplify Hosting, Cognito & CORS)
-
-The dashboard produces a static SPA bundle under `dashboard/dist/` (`npm ci && npm run build`) suitable for **AWS Amplify Hosting** without exposing credentials or tokens.
-
-### AWS Amplify Hosting Configuration
-
-- **Monorepo App Root**: `dashboard`
-- **Build specification (`amplify.yml`)**:
-  ```yaml
-  version: 1
-  applications:
-    - appRoot: dashboard
-      frontend:
-        phases:
-          preBuild:
-            commands:
-              - npm ci
-          build:
-            commands:
-              - npm run build
-        artifacts:
-          baseDirectory: dist
-          files:
-            - '**/*'
-        cache:
-          paths:
-            - node_modules/**/*
-  ```
-- **Amplify Build Environment Variables (all public/non-secret `VITE_*` settings)**:
-  - `VITE_OPERATOR_API_BASE_URL` — Deployed `OperatorApiUrl` (e.g. `https://7ys8ea14gc.execute-api.ap-southeast-2.amazonaws.com/operator/`)
-  - `VITE_WORKLOAD_ID` — `frosty-finds`
-  - `VITE_COGNITO_LOGIN_URL` — Stack output `OperatorLoginUrl` (`https://<domain>.auth.ap-southeast-2.amazoncognito.com/oauth2/authorize`)
-  - `VITE_COGNITO_TOKEN_URL` — Stack output `OperatorTokenUrl` (`https://<domain>.auth.ap-southeast-2.amazoncognito.com/oauth2/token`)
-  - `VITE_COGNITO_CLIENT_ID` — Stack output `OperatorClientId`
-  - `VITE_COGNITO_REDIRECT_URI` — Exact hosted callback URL, e.g. `https://<branch>.<app-id>.amplifyapp.com/`
-- **Never** add passwords, client secrets, AWS credentials, or bearer tokens to `VITE_*` variables.
-
-### Cognito Callback & Sign-Out URL Requirements
-
-- **Callback URL (`OperatorCallbackUrl`)**: Cognito OAuth App Client requires the exact origin + trailing slash (`https://<branch>.<app-id>.amplifyapp.com/` for Amplify Hosting, or `http://localhost:5174/` for local verification).
-- **Important backend template constraint**: `infrastructure/operator_stack.py` currently accepts a single `OperatorCallbackUrl` string parameter (`callback_urls=[callback.value_as_string]`) and does not declare `logout_urls`.
-  - Setting `--operator-callback https://<branch>.<app-id>.amplifyapp.com/` for production replaces `http://localhost:5174/` unless Codex updates `OperatorStack` to accept an allowed callback URL list.
-  - Because `logout_urls` is omitted on the Cognito client, client-side **Sign Out** clears all in-memory tokens immediately and performs a best-effort `POST /oauth2/revoke` for any refresh token rather than redirecting to `/logout?logout_uri=...`.
-  - The Cognito hosted sign-in cookie can still be active after local sign-out. Close the private browser session between operator identities during a demonstration.
-
-### Backend CORS Changes Required for Hosting
-
-- **Exact Origin Match (`OperatorOrigin`)**: `infrastructure/operator_stack.py` and `infrastructure/operator_api.py` currently configure Gateway responses and Lambda `OPTIONS` / `Access-Control-Allow-Origin` against a single exact string parameter `OperatorOrigin` (default `http://localhost:5174`, no trailing slash).
-- To host the dashboard on Amplify Hosting, Codex must either:
-  1. Deploy the stack update with `--operator-origin https://<branch>.<app-id>.amplifyapp.com` and `--operator-callback https://<branch>.<app-id>.amplifyapp.com/`, **or**
-  2. Extend `infrastructure/operator_api.py` and API Gateway response configuration if both `http://localhost:5174` and the Amplify origin need simultaneous access.
-- Required CORS headers already emitted for the allowed origin: `Access-Control-Allow-Methods: GET,POST,OPTIONS` and `Access-Control-Allow-Headers: Authorization,Content-Type`.
+The local dashboard is served by `python -m scripts.operator_local`. The hosted storefront is a separate application. See the [operator runbook](../docs/OPERATOR_RUNBOOK.md) for the controlled live demonstration.

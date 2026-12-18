@@ -1,10 +1,11 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from statistics import median
 from typing import TypedDict
 
-from frostwatch.telemetry import Evidence
+from frostwatch.telemetry import Evidence, Window
+from frostwatch.workload import DetectionThresholds, Workload
 
-BASELINE_MINUTES = 5
-MIN_REQUESTS = 10
 ROLES = ("login", "catalog")
 
 
@@ -70,54 +71,133 @@ def evidence_blocks(minutes: list[dict]) -> list[EvidenceBlock]:
     return blocks
 
 
-def baseline_ready(evidence: Evidence) -> bool:
-    coverage = evidence.summary["coverage"]
-    return (len(evidence.minutes) == BASELINE_MINUTES + 1
-            and all(row["app_requests"] >= MIN_REQUESTS for row in evidence.minutes[:-1])
-            and not any(coverage.get(source, {}).get("truncated") for source in ("app", "waf")))
-
-
-def detect(blocks: list[EvidenceBlock]) -> tuple[list[str], list[str]]:
+def detect(blocks: list[EvidenceBlock], thresholds: DetectionThresholds = DetectionThresholds()) -> tuple[list[str], list[str]]:
     traffic, login, catalog = [block["metrics"] for block in blocks]
     now, before = traffic["current"], traffic["baseline"]
     catalog_now, catalog_before = catalog["current"], catalog["baseline"]
     login_now = login["current"]
     signals, hypotheses = [], []
-    if now["requests"] >= max(2 * before["requests"], before["requests"] + MIN_REQUESTS):
+    if now["requests"] >= max(thresholds.surge_multiplier * before["requests"],
+                              before["requests"] + thresholds.minimum_requests):
         signals.append("request_surge")
-    if now["requests"] <= before["requests"] / 3:
+    if now["requests"] <= before["requests"] * thresholds.drop_fraction:
         signals.append("request_drop")
-    if (now["app_latency_n"] >= 5 and now["app_p95_ms"] is not None
+    if (now["app_latency_n"] >= thresholds.min_latency_samples and now["app_p95_ms"] is not None
             and before["app_p95_ms"] is not None
-            and now["app_p95_ms"] >= max(2 * before["app_p95_ms"], before["app_p95_ms"] + 80)):
+            and now["app_p95_ms"] >= max(thresholds.latency_multiplier * before["app_p95_ms"],
+                                         before["app_p95_ms"] + thresholds.app_latency_delta_ms)):
         signals.append("app_latency")
-    if now["requests"] >= 5 and (now["error_5xx_rate"] or 0) >= (before["error_5xx_rate"] or 0) + .15:
+    if (now["requests"] >= thresholds.min_latency_samples
+            and (now["error_5xx_rate"] or 0) >= (before["error_5xx_rate"] or 0) + thresholds.error_rate_increase):
         signals.append("app_errors")
     if now["waf_terminated"] >= max(5, before["waf_terminated"] + 5):
         signals.append("edge_terminations")
-    if (login_now["login_failures"] >= 5 and (login_now["login_failure_rate"] or 0) >= .75
-            and login_now["login_failures"] >= login["baseline"]["login_failures"] + 5):
+    if (login_now["login_failures"] >= thresholds.login_failure_count
+            and (login_now["login_failure_rate"] or 0) >= thresholds.login_failure_rate
+            and login_now["login_failures"] >= login["baseline"]["login_failures"] + thresholds.login_failure_count):
         signals.append("login_failures")
         hypotheses.append("bot_flood")
     concentrated = (catalog_now["top_client_share"] or 0) >= max(
-        .35, (catalog_before["top_client_share"] or 0) + .1)
+        thresholds.catalog_top_share, (catalog_before["top_client_share"] or 0) + .1)
     rapid_repeat_increase = (catalog_now["rapid_repeat_requests"] or 0) >= max(
-        8, (catalog_before["rapid_repeat_requests"] or 0) + 8)
+        thresholds.repeat_increase, (catalog_before["rapid_repeat_requests"] or 0) + thresholds.repeat_increase)
     overlap = ratio(catalog_now["requests_from_failed_login_clients"] or 0, catalog_now["requests"])
-    if (catalog_now["requests"] >= max(12, 1.5 * catalog_before["requests"])
-            and (catalog_now["client_coverage"] or 0) >= .8
+    if (catalog_now["requests"] >= max(thresholds.catalog_min_requests, thresholds.catalog_multiplier * catalog_before["requests"])
+            and (catalog_now["client_coverage"] or 0) >= thresholds.client_coverage
             and (concentrated or rapid_repeat_increase or ("login_failures" in signals and (overlap or 0) >= .4))):
         signals.append("catalog_concentration")
         hypotheses.append("scraping")
-    if (catalog_now["dependency_latency_n"] >= 5 and catalog_now["dependency_p95_ms"] is not None
-            and catalog_before["dependency_latency_n"] >= 5 and catalog_before["dependency_p95_ms"] is not None
-            and catalog_now["dependency_p95_ms"] >= max(2 * catalog_before["dependency_p95_ms"],
-                                                        catalog_before["dependency_p95_ms"] + 100)):
+    if (catalog_now["dependency_latency_n"] >= thresholds.min_latency_samples and catalog_now["dependency_p95_ms"] is not None
+            and catalog_before["dependency_latency_n"] >= thresholds.min_latency_samples
+            and catalog_before["dependency_p95_ms"] is not None
+            and catalog_now["dependency_p95_ms"] >= max(thresholds.latency_multiplier * catalog_before["dependency_p95_ms"],
+                                                        catalog_before["dependency_p95_ms"] + thresholds.dependency_latency_delta_ms)):
         signals.append("catalog_dependency_latency")
         hypotheses.append("slow_database")
-    if (signals == ["request_surge"] and (now["client_coverage"] or 0) >= .8
+    if (signals == ["request_surge"] and (now["client_coverage"] or 0) >= thresholds.client_coverage
             and now["distinct_clients"] >= 2 * max(1, before["distinct_clients"])
             and (now["top_client_share"] or 1) <= .25):
         hypotheses.append("genuine_surge")
     return signals, hypotheses
+
+
+@dataclass
+class Assessment:
+    decision: str
+    state: dict
+    blocks: list[EvidenceBlock]
+    signals: list[str]
+    hypotheses: list[str]
+    baseline: list[dict]
+
+
+def assess_window(workload: Workload, evidence: Evidence, window: Window, previous: dict) -> Assessment:
+    """Advance bounded healthy history and reserve investigations by detected mechanism."""
+    thresholds = workload.detection
+    end = window.end.isoformat()
+    last = previous.get("window_end")
+    state = dict(previous)
+    assessment = Assessment("insufficient_evidence", state, [], [], [], [])
+    if last and end <= last:
+        assessment.decision = "duplicate" if end == last else "stale"
+        return assessment
+    if last and window.end - datetime.fromisoformat(last) > timedelta(seconds=workload.aggregate_ttl_seconds):
+        # A long collection outage requires a fresh warm-up rather than an
+        # indefinitely stale healthy baseline or cooldown.
+        previous = {}
+        last = None
+        state.clear()
+
+    consecutive = last == (window.end - timedelta(minutes=1)).isoformat()
+    state.update(window_end=end, signal_streaks={}, anomaly_streak=0, recovery_streak=0)
+    if last and not consecutive:
+        state["recovering"] = True
+
+    expected = [((window.start + timedelta(minutes=index)).isoformat(),
+                 (window.start + timedelta(minutes=index + 1)).isoformat())
+                for index in range(workload.window_minutes + 1)]
+    coverage = evidence.summary["coverage"]
+    if (window.end - window.start != timedelta(minutes=workload.window_minutes + 1)
+            or [(row["start"], row["end"]) for row in evidence.minutes] != expected
+            or any(coverage.get(source, {}).get(key) for source in ("app", "waf")
+                   for key in ("truncated", "malformed"))):
+        state["recovering"] = True
+        return assessment
+
+    healthy = previous.get("healthy_minutes", [])
+    if len(healthy) != workload.window_minutes:
+        healthy = evidence.minutes[:-1]
+        if any(row["app_requests"] < thresholds.minimum_requests for row in healthy):
+            return assessment
+    state["healthy_minutes"] = healthy
+    assessment.baseline = healthy
+    current = evidence.minutes[-1]
+    assessment.blocks = evidence_blocks([*healthy, current])
+    assessment.signals, assessment.hypotheses = detect(assessment.blocks, thresholds)
+    if not assessment.signals:
+        if current["app_requests"] < thresholds.minimum_requests:
+            state["recovering"] = True
+            return assessment
+        assessment.decision = "normal"
+        recovery = (previous.get("recovery_streak", 0) if consecutive else 0) + 1
+        if not state.get("recovering") or recovery >= thresholds.recovery_minutes:
+            state.update(healthy_minutes=[*healthy[1:], current], recovering=False)
+        else:
+            state["recovery_streak"] = recovery
+        return assessment
+
+    prior_streaks = previous.get("signal_streaks", {}) if consecutive else {}
+    state.update(recovering=True, signal_streaks={signal: prior_streaks.get(signal, 0) + 1
+                                                 for signal in assessment.signals},
+                 anomaly_streak=(previous.get("anomaly_streak", 0) if consecutive else 0) + 1)
+    mechanisms = assessment.hypotheses or assessment.signals
+    investigated = dict(previous.get("last_investigated", {}))
+    cutoff = (window.end - timedelta(minutes=thresholds.cooldown_minutes)).isoformat()
+    if all(investigated.get(key, "") > cutoff for key in mechanisms):
+        assessment.decision = "cooldown"
+        return assessment
+    investigated.update({key: end for key in mechanisms})
+    state["last_investigated"] = investigated
+    assessment.decision = "anomaly"
+    return assessment
 

@@ -8,12 +8,11 @@ from secrets import token_bytes
 from boto3.dynamodb.types import TypeSerializer
 
 from frostwatch.policy import digest
-from frostwatch.telemetry import Evidence, Window, aggregate, normalize_app, normalize_waf, parse_message
+from frostwatch.telemetry import MAX_LOG_ROWS, Evidence, Window, aggregate, normalize_app, normalize_waf, parse_message
 from frostwatch.verification import Measurements
 from frostwatch.workload import Workload
 
 
-MAX_LOG_ROWS = 2000
 MAX_LOG_PAGES = 16
 
 
@@ -42,7 +41,7 @@ class CloudWatchEvidence:
             "app": app_coverage, "waf": edge_coverage,
             "read_limit_per_source": MAX_LOG_ROWS,
             "rate_key_source": "waf_observed_ip" if replay_keys else None,
-        })
+        }, retain_replay=replay_keys)
 
     def _read(self, log_group: str, window: Window, workload: Workload, source: str,
               replay_secret: bytes | None = None, *, owned_rule: str | None = None):
@@ -140,7 +139,8 @@ def persist(dynamodb, table_name: str, workload: Workload, evidence: Evidence) -
         for kind, ttl, data in (
             ("aggregate", workload.aggregate_ttl_seconds, {"metrics": minute, "coverage": coverage}),
             ("sample", workload.sample_ttl_seconds, {"events": [
-                {key: value for key, value in asdict(row).items() if key not in {"edge_time", "edge_rate_key"}}
+                {key: value for key, value in asdict(row).items()
+                 if key not in {"edge_time", "edge_rate_key", "rate_scope"}}
                 for row in evidence.samples[start]
             ]}),
         ):

@@ -47,7 +47,7 @@ import {
 interface IncidentDetailProps {
   entry: WatcherEvaluationEntry | null;
   provenance: DataProvenance;
-  liveHasToken: boolean;
+  localOperatorConnected: boolean;
   operatorRole: OperatorPermissionRole | null;
   liveApplyEnabled: boolean | null;
   workloadPaused: boolean | null;
@@ -268,7 +268,7 @@ function describeMeasurementSource(m: MeasurementWindow | null | undefined): str
 export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   entry,
   provenance,
-  liveHasToken,
+  localOperatorConnected,
   operatorRole,
   liveApplyEnabled,
   workloadPaused,
@@ -347,7 +347,7 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   const baseDecisionEligible =
     isLiveMode &&
     !sessionExpired &&
-    liveHasToken &&
+    localOperatorConnected &&
     isOperator &&
     inc.state === "PENDING_APPROVAL" &&
     inc.approval?.status === "pending" &&
@@ -367,13 +367,13 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
       "Read-only fixture/mock view: approvals never mutate or fake success outside an authenticated Live Operator API.";
   } else if (sessionExpired) {
     decisionRestrictionNote =
-      "Cognito session expired — re-authenticate before submitting an operator decision.";
-  } else if (!liveHasToken) {
+      "AWS session unavailable. Reconnect the local operator before submitting a decision.";
+  } else if (!localOperatorConnected) {
     decisionRestrictionNote =
-      "Provide an authenticated Cognito access token in Sign In / Live API to submit decisions.";
+      "Connect the local operator using the existing AWS session to submit decisions.";
   } else if (!isOperator) {
     decisionRestrictionNote =
-      "Read-only Cognito permissions ('readers' group): approve, reject, and pause require the 'operators' group.";
+      "The local operator connection is required for decisions.";
   } else if (inc.state !== "PENDING_APPROVAL" || inc.approval?.status !== "pending") {
     decisionRestrictionNote =
       "Decision buttons activate only for PENDING_APPROVAL incidents with an unexpired pending digest.";
@@ -388,7 +388,7 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
       "Approve disabled while workload pause is active (409 workload_paused).";
   } else {
     decisionRestrictionNote =
-      "Sends { proposal_digest } to POST /incidents/{id}/approve or /reject with Bearer access token.";
+      "Records your decision for the exact proposal digest using the local AWS session.";
   }
 
   const beforeM = inc.verification?.before_after?.before ?? null;
@@ -1303,7 +1303,7 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
               Supporting Evidence Matrix (Current Minute vs 5-Min Median Baseline)
             </h3>
             <p className="text-[11px] text-slate-500">
-              Metrics match the sanitized projection read by Strands/Bedrock. Null values render as “—”.
+              Watcher aggregates and available WAF evidence. The investigation may retrieve selected metrics.
             </p>
           </div>
 

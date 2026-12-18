@@ -66,6 +66,13 @@ def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_
     if not groups.intersection({"readers", "operators"}) or (method != "GET" and "operators" not in groups):
         return error(403, "operator_access_denied", origin)
 
+    return operator_request(event, workload, journal, actor=claims["sub"],
+                            live_apply=live_apply, origin=origin)
+
+
+def operator_request(event, workload, journal, *, actor, live_apply, origin=None):
+    """Handle a request after the transport has authenticated and authorized its operator."""
+    method = event.get("httpMethod")
     resource = event.get("resource")
     params = event.get("pathParameters") or {}
     incident_id = params.get("incidentId", "")
@@ -88,7 +95,7 @@ def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_
                 return error(404, "unknown_route", origin)
         elif method == "POST" and resource == "/workloads/{workloadId}/pause":
             paused = body_field(event, "paused", bool)
-            journal.pause(paused, claims["sub"])
+            journal.pause(paused, actor)
             result = {"paused": paused}
         elif method == "POST" and resource in {"/incidents/{incidentId}/approve", "/incidents/{incidentId}/reject"}:
             proposal = body_field(event, "proposal_digest", str)
@@ -102,7 +109,7 @@ def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_
                 return error(409, "live_apply_disabled", origin)
             if approve and journal.paused():
                 return error(409, "workload_paused", origin)
-            incident = response.decide(incident_id, proposal, operator=claims["sub"], approve=approve)
+            incident = response.decide(incident_id, proposal, operator=actor, approve=approve)
             decision = "approved" if approve else "rejected"
             if incident["approval"]["status"] != decision:
                 return error(409, "decision_conflict", origin)

@@ -10,10 +10,12 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Protocol
 
+from frostwatch.rate_scope import matched_rate_scope
 from frostwatch.workload import Workload
 
 
 METHODS = {"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"}
+MAX_LOG_ROWS = 2000
 Source = Literal["app", "waf"]
 
 
@@ -54,6 +56,7 @@ class RequestEvent:
     waf_disposition: str | None = None
     edge_time: datetime | None = None
     edge_rate_key: str | None = None
+    rate_scope: str | None = None  # transient; empty string means evaluated, outside the rule
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,7 @@ class Evidence:
     summary: dict
     minutes: list[dict]
     samples: dict[datetime, list[RequestEvent]]
+    replay: tuple[RequestEvent, ...] | None = None
 
 
 class EvidenceProvider(Protocol):
@@ -100,7 +104,7 @@ def method_name(value) -> str:
     return value if isinstance(value, str) and value in METHODS else "UNKNOWN"
 
 
-def normalize_app(record: dict, workload: Workload) -> RequestEvent | None:
+def normalize_app(record: dict, workload: Workload, *, fixture_path: str | None = None) -> RequestEvent | None:
     if (record.get("event_type") != "request" or record.get("schema_version") != 1
             or record.get("workload_id") != workload.workload_id):
         return None
@@ -126,6 +130,8 @@ def normalize_app(record: dict, workload: Workload) -> RequestEvent | None:
         cart_added=record.get("cart_added") is True, checkout_completed=record.get("checkout_completed") is True,
         degraded_mode=record.get("degraded_mode") is True,
         cache_age_seconds=number(record.get("cache_age_seconds"), ceiling=604_800),
+        rate_scope=matched_rate_scope(workload, method_name(record.get("method")), fixture_path)
+        if fixture_path is not None else None,
     )
 
 
@@ -137,7 +143,10 @@ def normalize_waf(record: dict, workload: Workload, stage: str = "",
             or type(raw_stamp) is not int or not 0 <= raw_stamp <= 4_102_444_800_000):
         return None
     uri = http.get("uri")
-    path = uri if isinstance(uri, str) else ""
+    method = http.get("httpMethod")
+    if not isinstance(uri, str) or not uri.startswith("/") or not isinstance(method, str) or not method:
+        return None
+    path = uri
     if stage and path.startswith(f"/{stage}/"):
         path = path[len(stage) + 1:]
     request_id = correlation_id(http.get("requestId"))
@@ -151,6 +160,7 @@ def normalize_waf(record: dict, workload: Workload, stage: str = "",
         workload.workload_id, request_id, datetime.fromtimestamp(raw_stamp / 1000, timezone.utc),
         workload.route_group(path), method_name(http.get("httpMethod")), "waf",
         gateway_request_id=request_id, waf_disposition=action, edge_rate_key=replay_key,
+        rate_scope=matched_rate_scope(workload, method, uri, stage) if replay_secret else None,
     )
 
 
@@ -212,17 +222,63 @@ def summarize(app: list[RequestEvent], edge: list[RequestEvent]) -> dict:
     }
 
 
+def replay_history_error(evidence: Evidence) -> str | None:
+    coverage = evidence.summary["coverage"]
+    if any(coverage.get(source, {}).get(key) for source in ("app", "waf")
+           for key in ("truncated", "malformed")):
+        return "source_truncated_or_malformed"
+    if evidence.replay is None:
+        return "complete_replay_unavailable"
+    if (coverage.get("source") not in {"owned_cloudwatch", "offline_fixture"}
+            or coverage.get("app", {}).get("truncated") is not False
+            or (coverage.get("source") == "owned_cloudwatch"
+                and coverage.get("waf", {}).get("truncated") is not False)):
+        return "source_completeness_unavailable"
+    counts = Counter(row.timestamp.replace(second=0, microsecond=0) for row in evidence.replay)
+    expected = {datetime.fromisoformat(minute["start"]): minute["observed_requests"] for minute in evidence.minutes}
+    if (len(evidence.replay) > 2 * MAX_LOG_ROWS
+            or len(evidence.replay) != evidence.summary["observed_requests"]
+            or any(counts.pop(stamp, 0) != count for stamp, count in expected.items()) or counts):
+        return "incomplete_timestamp_history"
+    return None
+
+
+def rate_history_error(evidence: Evidence) -> str | None:
+    if error := replay_history_error(evidence):
+        return error
+    coverage = evidence.summary["coverage"]
+    synthetic = coverage.get("source") == "offline_fixture"
+    if not synthetic and (coverage.get("source") != "owned_cloudwatch"
+                          or coverage.get("rate_key_source") != "waf_observed_ip"):
+        return "rate_identity_unavailable"
+    if len(evidence.minutes) < 2 or (not synthetic and (
+            coverage.get("waf_unjoined_allows") != 0 or coverage.get("app_without_waf_match") != 0
+            or coverage.get("app_waf_scope_mismatches") != 0 or evidence.summary.get("waf_terminated") != 0)):
+        return "incomplete_timestamp_or_identity_history"
+    if any(row.rate_scope not in ("", row.route_group)
+           or (not synthetic and (row.gateway_request_id is None or row.edge_time is None))
+           or (row.rate_scope and not (row.client_id if synthetic else row.edge_rate_key))
+           for row in evidence.replay if row.source == "app"):
+        return "incomplete_rate_scope_or_identity_history"
+    return None
+
+
 def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
-              waf_rows: list[RequestEvent], coverage: dict) -> Evidence:
+              waf_rows: list[RequestEvent], coverage: dict, *, retain_replay: bool = False) -> Evidence:
     app = deduplicate([row for row in app_rows if window.start <= row.timestamp < window.end])
     edge = deduplicate([row for row in waf_rows if window.start <= row.timestamp < window.end])
     edges = {row.gateway_request_id: row for row in edge if row.gateway_request_id}
     linked = {
         key for row in app if (key := row.gateway_request_id or row.request_id) in edges
     }
+    mismatches = sum(
+        row.route_group != edges[key].route_group or row.method != edges[key].method
+        for row in app if (key := row.gateway_request_id or row.request_id) in edges
+    )
     app = [replace(row, waf_disposition=edges[key].waf_disposition,
                    edge_time=edges[key].timestamp,
-                   edge_rate_key=edges[key].edge_rate_key if row.route_group == edges[key].route_group else None)
+                   edge_rate_key=edges[key].edge_rate_key if row.route_group == edges[key].route_group else None,
+                   rate_scope=edges[key].rate_scope)
            if (key := row.gateway_request_id or row.request_id) in edges else row for row in app]
     edge_only = [row for row in edge if row.waf_disposition != "ALLOW" and row.gateway_request_id not in linked]
     # Allowed edge records do not prove that the application received the request.
@@ -261,16 +317,30 @@ def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
         })
         each += timedelta(minutes=1)
 
-    return Evidence({
+    replay = tuple(population) if (retain_replay and len(app_rows) <= MAX_LOG_ROWS
+                                   and len(waf_rows) <= MAX_LOG_ROWS
+                                   and not any(coverage.get(source, {}).get(key) for source in ("app", "waf")
+                                               for key in ("truncated", "malformed"))) else None
+    evidence = Evidence({
         "window_start": window.start.isoformat(), "window_end": window.end.isoformat(),
         **summarize(app, edge), "observed_requests": len(population),
         "sample_n": sum(len(rows) for rows in samples.values()),
         "coverage": {**coverage, "joined_app_waf": sum(row.waf_disposition is not None for row in app),
                      "app_without_waf_match": sum(row.waf_disposition is None for row in app),
+                     "app_waf_scope_mismatches": mismatches,
                      "waf_without_app_match": len(edge) - len(linked),
                      "waf_unjoined_allows": sum(row.waf_disposition == "ALLOW" and row.gateway_request_id not in linked
                                                 for row in edge),
                      "app_missing_request_id": sum(row.request_id is None for row in app),
                      "waf_missing_request_id": sum(row.request_id is None for row in edge),
                      "late_events_possible": True},
-    }, minutes, samples)
+    }, minutes, samples, replay)
+    history_error = replay_history_error(evidence)
+    rate_error = rate_history_error(evidence)
+    evidence.summary["coverage"]["replay"] = {
+        "complete": history_error is None, "reason": history_error,
+        "rate_complete": rate_error is None, "rate_reason": rate_error,
+        "retained_events": len(replay) if replay is not None else 0,
+        "limit": 2 * MAX_LOG_ROWS,
+    }
+    return evidence

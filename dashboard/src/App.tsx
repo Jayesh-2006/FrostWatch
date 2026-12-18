@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { IncidentDetail } from "./components/IncidentDetail";
 import { IncidentList } from "./components/IncidentList";
-import { LiveApiModal } from "./components/LiveApiModal";
 import { TelemetryCharts } from "./components/TelemetryCharts";
 import {
   TopBar,
@@ -19,13 +18,6 @@ import {
   SAVED_WORKLOAD,
 } from "./fixtures/savedFixtures";
 import {
-  beginCognitoPkceRedirect,
-  clearPendingPkceState,
-  completeCognitoCallbackIfPresent,
-  resolveCognitoUrls,
-  revokeCognitoRefreshToken,
-} from "./services/cognitoAuth";
-import {
   MIN_POLL_INTERVAL_MS,
   OperatorApiError,
   fetchLiveIncidentDetail,
@@ -35,9 +27,7 @@ import {
   toggleWorkloadPause,
 } from "./services/dataLoader";
 import type {
-  AuthSession,
   DataProvenance,
-  LiveApiConfig,
   TelemetryCapture,
   WatcherEvaluationEntry,
   WorkloadConfig,
@@ -85,39 +75,11 @@ function getDatasetState(dataset: FixtureDataset): {
   }
 }
 
-function readInitialLiveConfig(): LiveApiConfig {
-  const envApiUrl = import.meta.env.VITE_OPERATOR_API_BASE_URL
-    ? String(import.meta.env.VITE_OPERATOR_API_BASE_URL).trim()
-    : "";
-  const envWorkloadId = import.meta.env.VITE_WORKLOAD_ID
-    ? String(import.meta.env.VITE_WORKLOAD_ID).trim()
-    : SAVED_WORKLOAD.workload_id;
-  const envLoginUrl = import.meta.env.VITE_COGNITO_LOGIN_URL
-    ? String(import.meta.env.VITE_COGNITO_LOGIN_URL).trim()
-    : "";
-  const envTokenUrl = import.meta.env.VITE_COGNITO_TOKEN_URL
-    ? String(import.meta.env.VITE_COGNITO_TOKEN_URL).trim()
-    : "";
-  const envClientId = import.meta.env.VITE_COGNITO_CLIENT_ID
-    ? String(import.meta.env.VITE_COGNITO_CLIENT_ID).trim()
-    : "";
-  const envRedirectUri = import.meta.env.VITE_COGNITO_REDIRECT_URI
-    ? String(import.meta.env.VITE_COGNITO_REDIRECT_URI).trim()
-    : `${window.location.origin}/`;
-
-  const resolved = resolveCognitoUrls(envLoginUrl, envTokenUrl);
-  return {
-    baseUrl: envApiUrl,
-    workloadId: envWorkloadId || "frosty-finds",
-    pollIntervalMs: MIN_POLL_INTERVAL_MS,
-    cognito: {
-      loginUrl: resolved.loginUrl,
-      tokenUrl: resolved.tokenUrl,
-      clientId: envClientId,
-      redirectUri: envRedirectUri,
-    },
-  };
-}
+const liveConfig = {
+  baseUrl: "/operator",
+  workloadId: SAVED_WORKLOAD.workload_id,
+  pollIntervalMs: MIN_POLL_INTERVAL_MS,
+};
 
 export const App: React.FC = () => {
   const [dataset, setDataset] = useState<FixtureDataset>("sandbox_eval");
@@ -142,20 +104,16 @@ export const App: React.FC = () => {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
-  // Authenticated Live Cognito + Operator API state (in-memory only)
-  const [liveModalOpen, setLiveModalOpen] = useState(false);
-  const [liveConfig, setLiveConfig] = useState<LiveApiConfig>(readInitialLiveConfig);
-  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  // The local operator backend uses the existing AWS session.
+
   const [sessionExpired, setSessionExpired] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
   const [livePolling, setLivePolling] = useState(false);
-  const [liveError, setLiveError] = useState<string | null>(null);
   const [paused, setPaused] = useState<boolean | null>(null);
   const [liveApplyEnabled, setLiveApplyEnabled] = useState<boolean | null>(null);
   const [pauseBusy, setPauseBusy] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
-  const callbackExchange = useRef<ReturnType<typeof completeCognitoCallbackIfPresent> | null>(null);
   const connectionGeneration = useRef(0);
   const pollInFlight = useRef<number | null>(null);
 
@@ -164,7 +122,6 @@ export const App: React.FC = () => {
     setLivePolling(false);
     setLiveConnected(false);
     setSessionExpired(false);
-    setAuthSession(null);
     setPaused(null);
     setLiveApplyEnabled(null);
     setWorkload(SAVED_WORKLOAD);
@@ -179,42 +136,26 @@ export const App: React.FC = () => {
     setSourceLabel(resolved.label);
     setBannerError(null);
     setDecisionError(null);
-    setLiveError(null);
     setBannerNotice(noticeMessage);
   }, []);
 
-  const handleAuthExpiry = useCallback((reason: string) => {
+  const handleConnectionFailure = useCallback((reason: string) => {
     connectionGeneration.current += 1;
     setLivePolling(false);
     setSessionExpired(true);
-    setAuthSession((prev) =>
-      prev ? { ...prev, accessToken: "", refreshToken: null } : null
-    );
     setBannerError(reason);
-    setLiveError(reason);
   }, []);
 
   const pollLiveOnce = useCallback(
-    async (cfg: LiveApiConfig, session: AuthSession | null) => {
-      if (!session?.accessToken) {
-        handleAuthExpiry("No active Cognito access token. Sign in again to poll the Operator API.");
-        return;
-      }
-      if (session.expiresAtMs !== null && Date.now() >= session.expiresAtMs) {
-        handleAuthExpiry("Cognito access token expired. Re-authenticate to resume live polling.");
-        return;
-      }
-
+    async () => {
       const generation = connectionGeneration.current;
       if (pollInFlight.current === generation) return;
       pollInFlight.current = generation;
       setLivePolling(true);
-      setLiveError(null);
       try {
         const snap = await fetchLiveOperatorSnapshot({
-          baseUrl: cfg.baseUrl,
-          workloadId: cfg.workloadId,
-          bearerToken: session.accessToken,
+          baseUrl: liveConfig.baseUrl,
+          workloadId: liveConfig.workloadId,
         });
         if (connectionGeneration.current !== generation) return;
         setLiveConnected(true);
@@ -231,19 +172,18 @@ export const App: React.FC = () => {
             : pickDefaultSelection(snap.evaluations)
         );
         setLastUpdatedAt(snap.fetchedAt);
-        setSourceLabel(`Live Operator API (${cfg.baseUrl})`);
+        setSourceLabel("Live AWS · Local Operator");
         setBannerError(null);
         setBannerNotice(null);
       } catch (err) {
         if (connectionGeneration.current !== generation) return;
         if (err instanceof OperatorApiError && err.isAuthFailure) {
-          handleAuthExpiry(
-            `Authentication failed (HTTP 401): ${err.message}. Live polling stopped.`
+          handleConnectionFailure(
+            `AWS session unavailable (HTTP 401): ${err.message}. Live polling stopped.`
           );
           throw err;
         }
         const msg = err instanceof Error ? err.message : "Failed to connect to Operator API.";
-        setLiveError(msg);
         if (err instanceof OperatorApiError && err.isPermissionDenied) {
           // Stop recurring unauthorized read polls while preserving identity for troubleshooting.
           setLiveConnected(false);
@@ -255,52 +195,8 @@ export const App: React.FC = () => {
         if (connectionGeneration.current === generation) setLivePolling(false);
       }
     },
-    [handleAuthExpiry]
+    [handleConnectionFailure]
   );
-
-  // Handle Cognito Authorization Code + PKCE redirect callback once on load.
-  useEffect(() => {
-    let active = true;
-    const generation = connectionGeneration.current;
-    // Strict Mode replays the effect. Both runs must observe the same one-time exchange.
-    callbackExchange.current ??= completeCognitoCallbackIfPresent({
-      search: window.location.search,
-      onCleanUrl: () => {
-        window.history.replaceState({}, document.title, window.location.pathname || "/");
-      },
-    });
-    void callbackExchange.current
-      .then(async (outcome) => {
-        if (!active) return;
-        callbackExchange.current = null;
-        if (connectionGeneration.current !== generation) return;
-        if (!outcome.handled || !outcome.session || !outcome.pendingConfig) return;
-        const nextConfig: LiveApiConfig = {
-          baseUrl: outcome.pendingConfig.apiBaseUrl,
-          workloadId: outcome.pendingConfig.workloadId,
-          pollIntervalMs: Math.max(MIN_POLL_INTERVAL_MS, outcome.pendingConfig.pollIntervalMs),
-          cognito: outcome.pendingConfig.cognito,
-        };
-        setLiveConfig(nextConfig);
-        setAuthSession(outcome.session);
-        setSessionExpired(false);
-        await pollLiveOnce(nextConfig, outcome.session).catch(() => {
-          setLiveModalOpen(true);
-        });
-      })
-      .catch((err) => {
-        if (!active) return;
-        callbackExchange.current = null;
-        if (connectionGeneration.current !== generation) return;
-        const msg = err instanceof Error ? err.message : "Cognito sign-in callback failed.";
-        setLiveError(msg);
-        setBannerError(msg);
-        setLiveModalOpen(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [pollLiveOnce]);
 
   const handleSelectDataset = (nextDataset: FixtureDataset) => {
     if (liveConnected) return;
@@ -337,7 +233,6 @@ export const App: React.FC = () => {
       setLivePolling(false);
       setLiveConnected(false);
       setSessionExpired(false);
-      setAuthSession(null);
       setPaused(null);
       setLiveApplyEnabled(null);
       setProvenance("imported_file");
@@ -358,69 +253,24 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleStartPkceLogin = async (cfg: LiveApiConfig) => {
-    const normalized: LiveApiConfig = {
-      ...cfg,
-      pollIntervalMs: Math.max(MIN_POLL_INTERVAL_MS, cfg.pollIntervalMs),
-    };
-    setLiveConfig(normalized);
-    setLiveError(null);
-    await beginCognitoPkceRedirect({
-      apiBaseUrl: normalized.baseUrl,
-      workloadId: normalized.workloadId,
-      pollIntervalMs: normalized.pollIntervalMs,
-      cognito: normalized.cognito,
-    });
-  };
-
-  const handleConnectWithToken = async (cfg: LiveApiConfig, session: AuthSession) => {
-    const normalized: LiveApiConfig = {
-      ...cfg,
-      pollIntervalMs: Math.max(MIN_POLL_INTERVAL_MS, cfg.pollIntervalMs),
-    };
+  const handleConnect = () => {
     connectionGeneration.current += 1;
-    setLiveConfig(normalized);
-    setAuthSession(session);
     setSessionExpired(false);
-    await pollLiveOnce(normalized, session);
-    setLiveModalOpen(false);
-  };
-
-  const handleLogout = async () => {
-    clearPendingPkceState();
-    setLiveModalOpen(false);
-    restoreFixturesView("Signed out. In-memory Cognito session cleared.");
-    await revokeCognitoRefreshToken({
-      tokenUrl: liveConfig.cognito.tokenUrl,
-      clientId: authSession?.clientId || liveConfig.cognito.clientId,
-      refreshToken: authSession?.refreshToken,
+    void pollLiveOnce().catch((err) => {
+      setBannerError(err instanceof Error ? err.message : "Local operator unavailable. Start the local backend first.");
     });
   };
-
-  // Monitor token expiry precisely in browser memory and halt polling immediately when expired.
-  useEffect(() => {
-    if (!authSession?.expiresAtMs || !authSession.accessToken) return;
-    const msLeft = authSession.expiresAtMs - Date.now();
-    if (msLeft <= 0) {
-      handleAuthExpiry("Cognito access token expired. Sign in again to resume live monitoring.");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      handleAuthExpiry("Cognito access token expired. Sign in again to resume live monitoring.");
-    }, msLeft + 250);
-    return () => window.clearTimeout(timer);
-  }, [authSession, handleAuthExpiry]);
 
   // Poll at >= 30s intervals only while connected, unexpired, and tab is visible.
   useEffect(() => {
-    if (!liveConnected || sessionExpired || !liveConfig.baseUrl || !authSession?.accessToken) {
+    if (!liveConnected || sessionExpired) {
       return;
     }
     const intervalMs = Math.max(MIN_POLL_INTERVAL_MS, liveConfig.pollIntervalMs);
 
     const runPoll = () => {
       if (document.hidden) return;
-      void pollLiveOnce(liveConfig, authSession).catch((err) => {
+      void pollLiveOnce().catch((err) => {
         if (err instanceof OperatorApiError && (err.isAuthFailure || err.isPermissionDenied)) {
           return;
         }
@@ -444,7 +294,7 @@ export const App: React.FC = () => {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [liveConnected, sessionExpired, liveConfig, authSession, pollLiveOnce]);
+  }, [liveConnected, sessionExpired, pollLiveOnce]);
 
   const selectedEntry =
     evaluations.find((e) => e.record_key === selectedKey) ?? evaluations[0] ?? null;
@@ -456,8 +306,7 @@ export const App: React.FC = () => {
       !liveConnected ||
       sessionExpired ||
       !incidentId ||
-      selectedEntry.provenance !== "live_api" ||
-      !authSession?.accessToken
+      selectedEntry.provenance !== "live_api"
     ) {
       return;
     }
@@ -465,7 +314,6 @@ export const App: React.FC = () => {
     void fetchLiveIncidentDetail({
       baseUrl: liveConfig.baseUrl,
       incidentId,
-      bearerToken: authSession.accessToken,
     })
       .then((fresh) => {
         if (cancelled) return;
@@ -478,8 +326,8 @@ export const App: React.FC = () => {
       .catch((err) => {
         if (cancelled) return;
         if (err instanceof OperatorApiError && err.isAuthFailure) {
-          handleAuthExpiry(
-            `Session rejected while loading incident detail (HTTP 401): ${err.message}`
+          handleConnectionFailure(
+            `AWS session rejected while loading incident detail (HTTP 401): ${err.message}`
           );
           return;
         }
@@ -497,8 +345,7 @@ export const App: React.FC = () => {
     selectedEntry?.provenance,
     selectedEntry?.incident?.incident_id,
     liveConfig.baseUrl,
-    authSession?.accessToken,
-    handleAuthExpiry,
+    handleConnectionFailure,
   ]);
 
   const handleOperatorDecision = async (
@@ -506,7 +353,7 @@ export const App: React.FC = () => {
     proposalDigest: string,
     decision: "approve" | "reject"
   ) => {
-    if (!liveConnected || sessionExpired || !authSession?.accessToken) return;
+    if (!liveConnected || sessionExpired) return;
     const generation = connectionGeneration.current;
     setDecisionBusy(true);
     setDecisionError(null);
@@ -516,8 +363,7 @@ export const App: React.FC = () => {
         incidentId,
         proposalDigest,
         decision,
-        bearerToken: authSession.accessToken,
-      });
+        });
       if (connectionGeneration.current !== generation) return;
       if (updated) {
         setEvaluations((prev) =>
@@ -526,18 +372,18 @@ export const App: React.FC = () => {
           )
         );
       }
-      await pollLiveOnce(liveConfig, authSession);
+      await pollLiveOnce();
     } catch (err) {
       if (connectionGeneration.current !== generation) return;
       if (err instanceof OperatorApiError && err.isAuthFailure) {
-        handleAuthExpiry(`Decision rejected (HTTP 401): ${err.message}`);
+        handleConnectionFailure(`Decision rejected (HTTP 401): ${err.message}`);
         return;
       }
       const msg =
         err instanceof Error ? err.message : "Failed to submit authenticated operator decision.";
       setDecisionError(msg);
       if (err instanceof OperatorApiError && err.isConflict) {
-        await pollLiveOnce(liveConfig, authSession).catch(() => {});
+        await pollLiveOnce().catch(() => {});
       }
     } finally {
       setDecisionBusy(false);
@@ -545,7 +391,7 @@ export const App: React.FC = () => {
   };
 
   const handleTogglePause = async () => {
-    if (!liveConnected || sessionExpired || !authSession?.accessToken) return;
+    if (!liveConnected || sessionExpired) return;
     const generation = connectionGeneration.current;
     setPauseBusy(true);
     setBannerError(null);
@@ -555,14 +401,13 @@ export const App: React.FC = () => {
         baseUrl: liveConfig.baseUrl,
         workloadId: liveConfig.workloadId,
         paused: nextPaused,
-        bearerToken: authSession.accessToken,
-      });
+        });
       if (connectionGeneration.current !== generation) return;
       setPaused(res.paused);
     } catch (err) {
       if (connectionGeneration.current !== generation) return;
       if (err instanceof OperatorApiError && err.isAuthFailure) {
-        handleAuthExpiry(`Pause request rejected (HTTP 401): ${err.message}`);
+        handleConnectionFailure(`Pause request rejected (HTTP 401): ${err.message}`);
         return;
       }
       setBannerError(err instanceof Error ? err.message : "Failed to update workload pause state.");
@@ -583,8 +428,7 @@ export const App: React.FC = () => {
         lastUpdatedAt={lastUpdatedAt}
         liveApiConnected={liveConnected}
         sessionExpired={sessionExpired}
-        authSession={authSession}
-        operatorRole={authSession?.role ?? null}
+        operatorRole={liveConnected ? "operator" : null}
         liveApplyEnabled={liveApplyEnabled}
         livePolling={livePolling}
         pauseBusy={pauseBusy}
@@ -592,10 +436,10 @@ export const App: React.FC = () => {
         onSelectDataset={handleSelectDataset}
         onSelectPreset={handleSelectPreset}
         onImportFile={handleImportFile}
-        onOpenLiveApi={() => setLiveModalOpen(true)}
-        onRefreshLive={() => void pollLiveOnce(liveConfig, authSession).catch(() => {})}
+        onOpenLiveApi={handleConnect}
+        onRefreshLive={() => void pollLiveOnce().catch(() => {})}
         onTogglePause={() => void handleTogglePause()}
-        onLogout={() => void handleLogout()}
+        onLogout={() => restoreFixturesView("Disconnected from local operator.")}
         onResetFixtures={() => restoreFixturesView(null)}
       />
 
@@ -643,8 +487,7 @@ export const App: React.FC = () => {
           telemetry={telemetry}
           evaluations={evaluations}
           provenance={provenance}
-          authSession={authSession}
-          liveApplyEnabled={liveApplyEnabled}
+            liveApplyEnabled={liveApplyEnabled}
           paused={paused}
           sessionExpired={sessionExpired}
         />
@@ -675,8 +518,8 @@ export const App: React.FC = () => {
             <IncidentDetail
               entry={selectedEntry}
               provenance={provenance}
-              liveHasToken={Boolean(authSession?.accessToken)}
-              operatorRole={authSession?.role ?? null}
+              localOperatorConnected={liveConnected}
+              operatorRole={liveConnected ? "operator" : null}
               liveApplyEnabled={liveApplyEnabled}
               workloadPaused={paused}
               sessionExpired={sessionExpired}
@@ -688,23 +531,6 @@ export const App: React.FC = () => {
         </section>
       </main>
 
-      <LiveApiModal
-        open={liveModalOpen}
-        connected={liveConnected}
-        sessionExpired={sessionExpired}
-        authSession={authSession}
-        liveApplyEnabled={liveApplyEnabled}
-        initialConfig={liveConfig}
-        error={liveError}
-        connecting={livePolling}
-        onClose={() => {
-          setLiveModalOpen(false);
-          setLiveError(null);
-        }}
-        onStartPkceLogin={handleStartPkceLogin}
-        onConnectWithToken={handleConnectWithToken}
-        onLogout={handleLogout}
-      />
     </div>
   );
 };

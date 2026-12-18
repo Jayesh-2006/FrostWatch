@@ -4,7 +4,18 @@
 
 Implementation and the focused integration audit are complete. The storefront and operator backend remain deployed in Sydney with live apply disabled. The operator dashboard runs locally with Cognito and the deployed API. Live telemetry, the read-only API, and scheduled worker activity were verified. The positive decision, recovery and rollback paths were demonstrated in isolation. Live incident detail on a stored incident, successful operator writes, real enforcement and measured live recovery remain outside the verified results. See the [closure report](CLOSURE_REPORT.md) and [status record](STATUS.md).
 
-The original milestone targets below remain as planning history. The project owner will review the architecture and feature set before any further work.
+The original milestone targets below remain as planning history.
+
+## Approved core engine improvements
+
+| Improvement | Acceptance evidence |
+|---|---|
+| Complete transient replay history | High-volume bounded local evidence retains all replay observations while persisted sampling stays capped. Truncated, missing or unjoinable rate history fails closed. Scheduled and CLI investigations use the same representation. |
+| Consistent rate scope | Shared method, exact path and descendant matching drives planning, replay and WAF rule construction. Local regression checks cover included and excluded requests. |
+| Mitigation comparison | Up to three bounded rate drafts per eligible scope, identical replay evidence, deterministic safety-aware selection independent of catalogue order, and recorded rationale. Observe when no candidate passes. |
+| Reliable detection | Configured thresholds, healthy baseline freeze and conservative recovery, consecutive anomaly tracking, mechanism-aware cooldown, and preserved offline controls. |
+
+Verification is local and bounded. The existing Analyst, model participation requirement, policy, approval, execution and rollback remain in place. Deployment and live apply remain outside this work. Further investigation-agent capabilities require a separate review.
 
 Batch IDs are logical milestones, not approval boundaries. User can select any contiguous range in one Codex session. Execute continuously; status updates are documentation, not a reason to stop. Tiny smoke checks during builds; consolidated live evaluation P1.14. If a prerequisite is blocked, record it, complete safe independent work, stop only for required authorization or irreducible dependency. No account upgrades, broad privileges or false success.
 

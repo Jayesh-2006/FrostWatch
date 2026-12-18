@@ -15,5 +15,24 @@
   "max_live_requests": 100,
   "sample_limit_per_minute": 20,
   "sample_ttl_seconds": 1800,
-  "aggregate_ttl_seconds": 7200
+  "aggregate_ttl_seconds": 7200,
+  "detection": {
+    "minimum_requests": 10,
+    "surge_multiplier": 2,
+    "drop_fraction": 0.3333333333333333,
+    "latency_multiplier": 2,
+    "app_latency_delta_ms": 80,
+    "dependency_latency_delta_ms": 100,
+    "min_latency_samples": 5,
+    "error_rate_increase": 0.15,
+    "login_failure_count": 5,
+    "login_failure_rate": 0.75,
+    "catalog_min_requests": 12,
+    "catalog_multiplier": 1.5,
+    "catalog_top_share": 0.35,
+    "client_coverage": 0.8,
+    "repeat_increase": 8,
+    "cooldown_minutes": 5,
+    "recovery_minutes": 2
+  }
 }

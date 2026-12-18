@@ -45,6 +45,7 @@ export type WatcherDecision =
   | "insufficient_evidence"
   | "anomaly"
   | "duplicate"
+  | "stale"
   | "cooldown";
 
 export type EvidenceBlockId = "traffic" | "login" | "catalog";
@@ -117,10 +118,19 @@ export interface TelemetryCoverage {
   read_limit_per_source?: number;
   joined_app_waf?: number;
   app_without_waf_match?: number;
+  app_waf_scope_mismatches?: number;
   waf_without_app_match?: number;
   app_missing_request_id?: number;
   waf_missing_request_id?: number;
   late_events_possible?: boolean;
+  replay?: {
+    complete: boolean;
+    reason: string | null;
+    rate_complete: boolean;
+    rate_reason: string | null;
+    retained_events: number;
+    limit?: number;
+  };
 }
 
 export interface TelemetrySummary extends RouteMetricsSummary {
@@ -176,11 +186,27 @@ export interface Hypothesis {
   assessment: HypothesisAssessment;
   reason: string;
   evidence_refs: string[];
+  conflicting_evidence_refs?: string[];
+  measurements?: Array<{
+    evidence_ref: string;
+    metric: string;
+    current: number | null;
+    baseline: number | null;
+    series?: "recent_minutes" | "healthy_minutes";
+    minute_start?: string;
+  }>;
+  limitations?: string[];
 }
 
 export interface ModelUsage {
   model_calls: number;
   model_id?: string;
+  strategy?: "rules" | "fixed" | "adaptive";
+  transport_calls?: number;
+  tool_calls?: number;
+  tool_attempts?: number;
+  evidence_chars?: number;
+  elapsed_ms?: number;
   evidence_reads?: number;
   finding_submissions?: number;
   inputTokens?: number;
@@ -242,6 +268,7 @@ export interface SandboxResult {
   coverage: {
     sample_n: number;
     observed_requests: number;
+    replay_complete?: boolean;
     rate_key_source?: string;
     scoped_samples?: number;
     scoped_samples_with_key?: number;
@@ -353,9 +380,12 @@ export interface IncidentRecord {
   opened_at: string;
   observation_window: TimeWindow;
   baseline_window: TimeWindow;
+  baseline_minutes?: TimeWindow[];
   state: IncidentState;
   watcher_signals: string[];
   initial_hypotheses: string[];
+  anomaly_streak?: number;
+  signal_streaks?: Record<string, number>;
   analysis_source: "bedrock" | "rules" | string;
   analysis_error: string | null;
   model_usage: ModelUsage;
@@ -366,10 +396,22 @@ export interface IncidentRecord {
   evidence_refs: string[];
   hypotheses: Hypothesis[];
   evidence: EvidenceBlock[];
+  evidence_sufficiency?: "sufficient" | "partial" | "insufficient";
+  abstain?: boolean;
+  hypothesis_validation?: Array<{ type: HypothesisType; reason: string }>;
+  investigation_queries?: string[];
+  investigation_evidence?: Array<{
+    id: string;
+    metrics: { current: Record<string, number | null>; baseline: Record<string, number | null> };
+    limitations: string[];
+    recent_minutes?: Array<Record<string, string | number | null>>;
+    healthy_minutes?: Array<Record<string, string | number | null>>;
+  }>;
   coverage: TelemetryCoverage;
   proposed_actions: ProposedAction[];
   sandbox_results?: SandboxResult[];
   selected_action?: string | null;
+  selection_rationale?: string;
   policy?: PolicyEvaluation | null;
   approval?: ApprovalRecord | null;
   execution?: ExecutionRecord | null;

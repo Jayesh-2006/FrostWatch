@@ -1,22 +1,21 @@
 """Scheduled collection and the Step Functions responder worker."""
 from datetime import datetime, timedelta, timezone
-from contextlib import closing
 import json
 import logging
 import os
-import sqlite3
+from time import monotonic
 from uuid import UUID
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
 from frostwatch.aws_telemetry import CloudWatchEvidence, persist
-from frostwatch.intelligence import COOLDOWN_MINUTES, investigate
+from frostwatch.intelligence import build_incident
 from frostwatch.policy import canonical
 from frostwatch.response import Response
 from frostwatch.telemetry import Window
 from frostwatch.verification import PROPAGATION
-from frostwatch.watcher import BASELINE_MINUTES, baseline_ready, detect, evidence_blocks
+from frostwatch.watcher import assess_window
 from frostwatch.workload import Workload
 from infrastructure.mitigation_targets import AWS_CALLS, CachedReads, RegionalRateLimit
 from infrastructure.operator_journal import Conflict, DynamoJournal, WEEK
@@ -25,6 +24,8 @@ from infrastructure.workload_probes import cache_probe, shopper_probes
 
 
 LOG = logging.getLogger(__name__)
+DAILY_MODEL_CALL_LIMIT = 12
+RESPONSE_TIME_MARGIN = 25
 
 
 class WorkerBusy(RuntimeError):
@@ -57,32 +58,46 @@ class Runtime:
         return self.session.client(service, config=AWS_CALLS)
 
     def model_available(self, now):
-        """Reserve at most six two-call investigations each UTC day."""
-        if os.environ.get("BEDROCK_ENABLED") != "true":
-            return False
+        return os.environ.get("BEDROCK_ENABLED") == "true"
+
+    def reserve_model_call(self):
+        """Atomically charge one attempted model call before inference."""
+        now = clock()
         key = "model#" + now.date().isoformat()
+        previous = self.journal.read(key)
+        # Historical records reserved two calls per investigation. Keep those
+        # reservations charged on the transition day, even if a call failed.
+        legacy_raw, calls_raw = previous.get("investigations", 0), previous.get("model_calls", 0)
+        legacy, calls = int(legacy_raw), int(calls_raw)
+        if (isinstance(legacy_raw, bool) or isinstance(calls_raw, bool)
+                or legacy != legacy_raw or calls != calls_raw
+                or legacy < 0 or calls < 0 or 2 * legacy + calls >= DAILY_MODEL_CALL_LIMIT):
+            return False
+        conditions, values = [], {}
+        for field in ("investigations", "model_calls"):
+            if field in previous:
+                conditions.append(f"{field} = :{field}")
+                values[f":{field}"] = previous[field]
+            else:
+                conditions.append(f"attribute_not_exists({field})")
         try:
-            self.journal.client.update_item(
-                TableName=self.journal.table, Key=self.journal.encode(self.journal.fields(key)),
-                ConditionExpression="attribute_not_exists(investigations) OR investigations < :limit",
-                UpdateExpression="SET expires_at = :expiry ADD investigations :one",
-                ExpressionAttributeValues=self.journal.encode({
-                    ":limit": 6, ":one": 1, ":expiry": int(now.timestamp()) + 172800,
-                }),
-            )
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
-                raise
+            self.journal.write([self.journal.put(key, {
+                "investigations": legacy, "model_calls": calls + 1, "expires_at": int(now.timestamp()) + 172800,
+            }, " AND ".join(conditions), values)])
+        except Conflict:
             return False
         return True
 
-    def investigate(self, event):
+    def investigate(self, event, *, deadline=None):
         now = clock()
         scheduled = datetime.fromisoformat(event["time"].replace("Z", "+00:00"))
         if not timedelta(seconds=-5) <= now - scheduled <= timedelta(seconds=80):
             return "stale_schedule"
         end = scheduled.replace(second=0, microsecond=0) - timedelta(minutes=1)
-        window = Window(end - timedelta(minutes=BASELINE_MINUTES + 1), end)
+        previous = self.journal.read("watcher_state")
+        if previous and end.isoformat() <= previous["window_end"]:
+            return "duplicate" if end.isoformat() == previous["window_end"] else "stale"
+        window = Window(end - timedelta(minutes=self.workload.window_minutes + 1), end)
         evidence = self.evidence.query(window, self.workload, replay_keys=True)
         try:
             written = persist(self.journal.client, os.environ["TELEMETRY_TABLE"], self.workload, evidence)
@@ -92,31 +107,33 @@ class Runtime:
             "window": {"start": window.start.isoformat(), "end": end.isoformat()},
             "summary": evidence.summary, "minutes": evidence.minutes, "records_written": written,
         })})
-        if not baseline_ready(evidence):
-            return "insufficient_evidence"
-        if not detect(evidence_blocks(evidence.minutes))[0]:
-            return "normal"
-        # Persist the claim before model invocation. A timed-out invocation
-        # costs a single reservation, including when the scheduler redelivers.
-        cutoff = (end - timedelta(minutes=COOLDOWN_MINUTES)).isoformat()
+        assessment = assess_window(self.workload, evidence, window,
+                                   json.loads(previous["document"]) if previous else {})
+        if assessment.decision in {"duplicate", "stale"}:
+            return assessment.decision
+        # The existing watcher lease serializes this update. Also require a
+        # newer window so a stale delivery cannot overwrite the healthy baseline.
         try:
-            self.journal.write([self.journal.put("latest_investigation", {"window_end": end.isoformat()},
-                                                "attribute_not_exists(window_end) OR window_end <= :cutoff",
-                                                {":cutoff": cutoff})])
+            self.journal.write([self.journal.put("watcher_state", {
+                "window_end": end.isoformat(), "document": canonical(assessment.state),
+                "expires_at": int(now.timestamp()) + self.workload.aggregate_ttl_seconds,
+            }, "attribute_not_exists(window_end) OR window_end < :end", {":end": end.isoformat()})])
         except Conflict:
-            return "cooldown"
+            return "duplicate"
+        if assessment.decision != "anomaly":
+            return assessment.decision
         reasoner = None
         if self.model_available(now):
-            from frostwatch.bedrock_analyst import BedrockAnalyst
-            reasoner = BedrockAnalyst(self.session)
-        with closing(sqlite3.connect(":memory:")) as analysis_cache:
-            result = investigate(self.workload, evidence, window, analysis_cache, reasoner,
-                                 lambda: cache_probe(self.client("lambda"), os.environ["APP_ARN"], self.workload))
-        incident = result["incident"]
+            from frostwatch.bedrock_analyst import AdaptiveBedrockAnalyst, BedrockAnalyst
+            strategy = os.environ.get("ANALYST_STRATEGY", "adaptive")
+            analyst = {"adaptive": AdaptiveBedrockAnalyst, "fixed": BedrockAnalyst}[strategy]
+            reasoner = analyst(self.session, reserve=self.reserve_model_call, deadline=deadline)
+        incident = build_incident(self.workload, evidence, window, assessment, reasoner,
+                                  lambda: cache_probe(self.client("lambda"), os.environ["APP_ARN"], self.workload))
         incident["audit_events"] = [{"timestamp": incident["opened_at"], "state": incident["state"],
                                      "actor": "frostwatch", "message": "Scheduled investigation recorded."}]
-        supported = {item["action_id"] for item in incident["sandbox_results"] if item["status"] == "supported"}
-        proposal = next((entry for entry in incident["proposed_actions"] if entry["action_id"] in supported), None)
+        proposal = next((entry for entry in incident["proposed_actions"]
+                         if entry["action_id"] == incident["selected_action"]), None)
         if not proposal:
             self.journal.observe(incident)
             return incident["state"]
@@ -217,7 +234,10 @@ class Runtime:
 def watcher(event, context):
     runtime = Runtime()
     with runtime.journal.lease("watcher", 100) as acquired:
-        return {"decision": runtime.investigate(event) if acquired else "worker_busy"}
+        if not acquired:
+            return {"decision": "worker_busy"}
+        deadline = monotonic() + context.get_remaining_time_in_millis() / 1000 - RESPONSE_TIME_MARGIN
+        return {"decision": runtime.investigate(event, deadline=deadline)}
 
 
 def responder(event, context):

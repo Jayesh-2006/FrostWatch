@@ -24,9 +24,14 @@ def deploy(session, args):
         if not existing:
             template_location = {"TemplateBody": foundation_template(template)}
         else:
-            url = upload(session, existing, "templates", template.encode(), "json")
+            key = upload(session, existing, "templates", template.encode(), "json")
             bucket = stack_output(existing, "AppArtifactBucket")
-            template_location = {"TemplateURL": f"https://{bucket}.s3.{session.region_name}.amazonaws.com/{url}"}
+            # CloudFormation must be able to fetch the private, TLS-only template.
+            # Sign only this object and keep the temporary URL in memory.
+            s3 = session.client("s3", config=Config(signature_version="s3v4",
+                                                     s3={"addressing_style": "virtual"}))
+            template_location = {"TemplateURL": s3.generate_presigned_url(
+                "get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=900)}
     plan = client.validate_template(**template_location)
     fields = {entry["ParameterKey"] for entry in plan.get("Parameters", [])}
     if bool(args.artifact_zip) != bool(args.handler):
@@ -39,7 +44,8 @@ def deploy(session, args):
     values = {"AppArtifactKey": key, "AppHandler": args.handler, "AppAllowedOrigins": args.origins,
               "EnableStorefront": args.host_storefront, "OperatorArtifactKey": operator_key,
               "OperatorOrigin": args.operator_origin, "OperatorCallbackUrl": args.operator_callback,
-              "EnableLiveApply": args.live_apply, "EnableScheduledBedrock": args.scheduled_bedrock}
+              "EnableLiveApply": args.live_apply, "EnableScheduledBedrock": args.scheduled_bedrock,
+              "AnalystStrategy": args.analyst_strategy}
     parameters = []
     previous = {item["ParameterKey"] for item in existing.get("Parameters", [])} if existing else set()
     for name, value in values.items():
@@ -159,6 +165,7 @@ def main():
     deploy_cmd.add_argument("--operator-callback")
     deploy_cmd.add_argument("--live-apply", choices=["true", "false"])
     deploy_cmd.add_argument("--scheduled-bedrock", choices=["true", "false"])
+    deploy_cmd.add_argument("--analyst-strategy", choices=["adaptive", "fixed"])
     execute_cmd = commands.add_parser("execute-plan")
     execute_cmd.add_argument("--change-set", required=True)
     destroy_cmd = commands.add_parser("destroy")

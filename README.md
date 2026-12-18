@@ -1,6 +1,6 @@
 # Frostwatch
 
-Frostwatch collects application and edge telemetry, investigates anomalies, and proposes scoped mitigations for the Frosty Finds demo workload. Operators review evidence and sandbox estimates through an authenticated API. Approved actions pass a final Cedar policy check and have a durable execution journal, recovery checks, and time-bound cleanup.
+Frostwatch collects application and edge telemetry, investigates anomalies, and proposes scoped mitigations for the Frosty Finds demo workload. Operators review evidence and sandbox estimates in a loopback dashboard backed by the existing AWS session. Approved actions pass a final Cedar policy check and have a durable execution journal, recovery checks, and time-bound cleanup.
 
 | Directory | Responsibility |
 |---|---|
@@ -11,6 +11,14 @@ Frostwatch collects application and edge telemetry, investigates anomalies, and 
 | `scripts/` | Deployment, app packaging, storefront publishing, and telemetry commands |
 | `demo_store/` | Antigravity’s standalone storefront and API |
 | `dashboard/` | Operator UI with saved telemetry aggregates, incident evaluation fixtures, mock response lifecycle, and an Operator API client |
+
+## Architecture and live result
+
+The independent engine collects application and regional WAF telemetry, detects anomalies against healthy baseline minutes, investigates with fixed two-turn Nova Micro, compares deterministic mitigation candidates, and checks Cedar policy. DynamoDB stores the incident and exact approval digest; Step Functions and the responder Lambda apply approved changes, measure recovery, and restore the target at expiry. The local dashboard serves read and decision requests via the existing AWS profile. The storefront is independently hosted on Amplify.
+
+On 18 December 2026, the live catalog-only cache mitigation reduced application p95 latency from **417.736 ms to 102.355 ms (75.5%)** during a controlled 350 ms dependency delay. Recovery was verified with 13 cached reads, three successful shopper probes and zero server errors. The automatic rollback was verified; the fault was cleared and live apply disabled. See the [sanitized live demonstration report](docs/LIVE_DEMONSTRATION.md) for measured evidence and limitations.
+
+The reviewed package is deployed to the existing Sydney Lambda functions using the authorized direct update after CloudFormation's delegated token failed. The stack retains its earlier template and artifact parameters; see [deployment status](docs/STATUS.md) before any future deployment. Fixed Nova Micro is selected in the live worker. The adaptive Analyst remains experimental and did not demonstrate reliable improvement in the recorded comparison.
 
 ## Local setup
 
@@ -55,7 +63,7 @@ npm ci
 npm run dev
 ```
 
-Open the [dashboard](http://localhost:5174). The built-in views contain sandbox results, isolated lifecycle cases and baseline comparisons. They load checked-in JSON on a fresh clone. See the [operator runbook](docs/OPERATOR_RUNBOOK.md) for Cognito sign-in and live dashboard setup.
+Open the [dashboard](http://localhost:5174). The built-in views contain sandbox results, isolated lifecycle cases and baseline comparisons. They load checked-in JSON on a fresh clone. See the [operator runbook](docs/OPERATOR_RUNBOOK.md) for live dashboard setup using the existing AWS profile.
 
 ## Verify a clean checkout
 
@@ -84,7 +92,7 @@ Use a feature branch and open a pull request into `main`. Keep changes within th
 
 Keep AWS login data in your own CLI profile and deployment outputs, raw captures, and model traces in the ignored `.local/` directory. Commit placeholder-only `.env.example` files and reviewed dashboard fixtures. Keep secrets out of all `VITE_*` variables because Vite exposes those values to the browser.
 
-## Deploy the foundation
+## Provisioning reference (existing stack already provisioned)
 
 Coordinate deployment with the integration owner before running these commands against the shared AWS project.
 
@@ -133,20 +141,22 @@ python -m scripts.publish_storefront
 
 Use `StorefrontUrl` from stack outputs. The hosted branch and `http://localhost:5173` are permitted origins. The application reads the workload config through its Lambda role. Versioned config changes use the AWS-credentialed operator scripts.
 
-## Deploy the operator backend
+## Operator backend deployment reference
 
-Install `uv` to resolve the Lambda dependencies for Linux. Package the operator runtime and the demo gateway cache probe, then review and execute the stack change set.
+Install `uv` to resolve Linux Lambda dependencies. The commands are the normal deployment reference after CloudFormation reconciliation. Do not rerun them on the frozen stack before reviewing drift. For the existing deployment, only build and start the local dashboard.
 
 ```powershell
 python -m infrastructure.app
 python -m scripts.package_operator
 python -m scripts.package_demo
-python -m scripts.stack deploy --operator-zip .local/operator.zip --artifact-zip .local/demo-store.zip --handler demo_gateway.handler --live-apply false
+python -m scripts.stack deploy --operator-zip .local/operator.zip --analyst-strategy fixed --live-apply false
 python -m scripts.stack execute-plan --change-set <reviewed-change-set-arn>
-python -m scripts.operator_smoke
+npm --prefix dashboard ci
+npm --prefix dashboard run build
+python -m scripts.operator_local
 ```
 
-The watcher collects completed telemetry windows and calls Nova Micro only for eligible anomalies. A separate Step Functions responder handles recorded operator decisions, post-change verification and cleanup. The default deployment leaves live applies disabled. See the [operator runbook](docs/OPERATOR_RUNBOOK.md) for the demonstration, resource usage and restoration procedure.
+Open the [local dashboard](http://localhost:5174/) and select **Connect Live**. The local service uses the existing AWS profile to record exact human decisions, without a separate demo user account. The watcher collects completed telemetry windows and calls Nova Micro only for eligible anomalies. A separate Step Functions responder handles recorded operator decisions, post-change verification and cleanup. The default deployment leaves live applies disabled. See the [operator runbook](docs/OPERATOR_RUNBOOK.md) for the demonstration, resource usage and restoration procedure.
 
 ## Run a smoke check and collect evidence
 

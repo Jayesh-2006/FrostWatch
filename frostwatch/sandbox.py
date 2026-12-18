@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from math import ceil, isfinite
 from typing import Callable
 
-from frostwatch.telemetry import Evidence, RequestEvent, percentile95
+from frostwatch.rate_scope import rate_scope
+from frostwatch.telemetry import Evidence, RequestEvent, percentile95, rate_history_error, replay_history_error
 from frostwatch.watcher import evidence_blocks
 from frostwatch.workload import Workload
 
@@ -12,7 +13,6 @@ RATE_WINDOW = timedelta(seconds=60)
 COLLATERAL_LIMIT = .03
 MIN_GENUINE_PROXY = 10
 MIN_SCOPED_GENUINE_PROXY = 5
-SANDBOX_SAMPLE_LIMIT = 100
 MIN_RATE, MAX_RATE = 10, 100
 
 
@@ -42,6 +42,10 @@ def scope_error(workload: Workload, proposal: dict) -> str | None:
                 or not MIN_RATE <= params["requests_per_minute"] <= MAX_RATE
                 or params["aggregation"] != "source_ip"):
             return "invalid_rate_parameters"
+        try:
+            rate_scope(workload, scope)
+        except ValueError:
+            return "invalid_rate_scope"
     elif kind == "enable_cached_reads":
         if not workload.fallback_capability or scope != "catalog" or params != {"capability": workload.fallback_capability}:
             return "invalid_cache_capability"
@@ -63,22 +67,35 @@ def _genuine_keys(rows: list[RequestEvent]) -> set[str]:
             for key in _behavior_keys(row)}
 
 
-def rate_draft_limit(evidence: Evidence, scope: str) -> int | None:
-    """Allow headroom above observed legitimate per-source demand before sandboxing the draft."""
+def rate_population(evidence: Evidence, scope: str):
     start = datetime.fromisoformat(evidence.minutes[-1]["start"])
     end = datetime.fromisoformat(evidence.minutes[-1]["end"])
     synthetic = evidence.summary["coverage"].get("source") == "offline_fixture"
-    recent = [row for bucket in evidence.samples.values() for row in bucket
-              if row.source == "app" and start - RATE_WINDOW <= (row.edge_time or row.timestamp) < end]
+
+    def event_time(row: RequestEvent) -> datetime:
+        return row.timestamp if synthetic else row.edge_time or row.timestamp
+
+    def rate_key(row: RequestEvent) -> str | None:
+        return row.client_id if synthetic else row.edge_rate_key
+
+    recent = [row for row in evidence.replay
+              if row.source == "app" and start - RATE_WINDOW <= event_time(row) < end]
+    scoped = [row for row in recent if row.rate_scope == scope]
+    return start, recent, scoped, event_time, rate_key
+
+
+def rate_draft_limits(evidence: Evidence, scope: str) -> list[int]:
+    """Explore bounded thresholds above legitimate rolling demand."""
+    if rate_history_error(evidence):
+        return []
+    start, recent, scoped, event_time, rate_key = rate_population(evidence, scope)
     genuine = _genuine_keys(recent)
     legitimate = defaultdict(deque)
     all_counts = defaultdict(deque)
     peak, max_scoped_current = 0, 0
-    for row in sorted(recent, key=lambda row: row.edge_time or row.timestamp):
-        source = row.client_id if synthetic else row.edge_rate_key
-        if row.route_group != scope or not source:
-            continue
-        stamp = row.edge_time or row.timestamp
+    for row in sorted(scoped, key=event_time):
+        source = rate_key(row)
+        stamp = event_time(row)
         seen = all_counts[source]
         while seen and seen[0] <= stamp - RATE_WINDOW:
             seen.popleft()
@@ -93,43 +110,25 @@ def rate_draft_limit(evidence: Evidence, scope: str) -> int | None:
             peak = max(peak, len(seen_legitimate))
     # The supported minimum bounds the draft when the observed baseline is sparse.
     # Sparse cohorts or collateral effects still prevent support at the sandbox gate.
-    limit = max(MIN_RATE, ceil(peak * 1.25))
-    return limit if limit <= MAX_RATE and limit < max_scoped_current else None
+    low = max(MIN_RATE, ceil(peak * 1.25))
+    high = min(MAX_RATE, max_scoped_current - 1)
+    return sorted({low, (low + high) // 2, high}) if low <= high else []
 
 
 def replay_rate(workload: Workload, evidence: Evidence, scope: str, rate: int, result: dict) -> dict:
-    start = datetime.fromisoformat(result["window"]["start"])
-    end = datetime.fromisoformat(result["window"]["end"])
-    warm = start - RATE_WINDOW
     coverage = evidence.summary["coverage"]
     synthetic = coverage.get("source") == "offline_fixture"
     key_source = "synthetic_client" if synthetic else coverage.get("rate_key_source")
-    if key_source not in ("synthetic_client", "waf_observed_ip"):
-        return outcome(result, "insufficient_evidence", "rate_identity_unavailable")
-
-    # Edge and app timestamps can fall on opposite sides of a minute boundary.
-    rows = [row for bucket in evidence.samples.values() for row in bucket
-            if row.workload_id == workload.workload_id]
-    app = [row for row in rows if row.source == "app"]
-    def event_time(row: RequestEvent) -> datetime:
-        return row.timestamp if synthetic else (row.edge_time or row.timestamp)
-    def rate_key(row: RequestEvent) -> str | None:
-        return row.client_id if synthetic else row.edge_rate_key
-
-    recent = [row for row in app if warm <= event_time(row) < end]
-    scoped = [row for row in recent if row.route_group == scope]
+    if error := rate_history_error(evidence):
+        return outcome(result, "insufficient_evidence", error)
+    if any(row.workload_id != workload.workload_id for row in evidence.replay):
+        return outcome(result, "insufficient_evidence", "replay_workload_mismatch")
+    start, recent, scoped, event_time, rate_key = rate_population(evidence, scope)
     current = [row for row in recent if event_time(row) >= start]
     result["coverage"].update(rate_key_source=key_source, scoped_samples=len(scoped),
                               scoped_samples_with_key=sum(rate_key(row) is not None for row in scoped),
                               observed_minute_samples=len(current))
-    history_rows = evidence.minutes[-2:] if synthetic else evidence.minutes
-    complete = all(item["observed_requests"] == len(evidence.samples.get(datetime.fromisoformat(item["start"]), []))
-                   for item in history_rows)
-    if (len(history_rows) < 2 or not complete or not scoped or any(not rate_key(row) for row in scoped)
-            or (not synthetic and (coverage.get("waf_unjoined_allows") != 0
-                                   or coverage.get("app_without_waf_match") != 0
-                                   or evidence.summary.get("waf_terminated") != 0
-                                   or any(row.edge_time is None for row in scoped)))):
+    if not scoped or any(not rate_key(row) for row in scoped):
         return outcome(result, "insufficient_evidence", "incomplete_timestamp_or_identity_history")
 
     # Proxies are about application behavior. WAF source identity is used only to group the rate rule.
@@ -137,7 +136,7 @@ def replay_rate(workload: Workload, evidence: Evidence, scope: str, rate: int, r
         return row.session_id or row.client_id
 
     genuine = _genuine_keys(recent)
-    failed = Counter(behavior_key(row) for row in recent if row.route_group == "login" and row.login_success is False)
+    failed = Counter(behavior_key(row) for row in scoped if row.rate_scope == "login" and row.login_success is False)
     stats = defaultdict(deque)
     for row in sorted(scoped, key=event_time):
         if row.route_group == "catalog" and row.method == "GET" and behavior_key(row) is not None:
@@ -149,7 +148,7 @@ def replay_rate(workload: Workload, evidence: Evidence, scope: str, rate: int, r
         key = behavior_key(row)
         if _behavior_keys(row) & genuine:
             return "legitimate_proxy"
-        if key is not None and (scope == "login" and row.login_success is False and failed[key] >= 5
+        if row.rate_scope == scope and key is not None and (scope == "login" and row.login_success is False and failed[key] >= 5
                                 or scope == "catalog" and row.method == "GET" and key in repeated):
             return "suspicious_proxy"
         return "unknown"
@@ -167,7 +166,7 @@ def replay_rate(workload: Workload, evidence: Evidence, scope: str, rate: int, r
 
     totals = Counter(proxy(row) for row in current)
     legit = totals["legitimate_proxy"]
-    legit_in_scope = sum(row.route_group == scope and proxy(row) == "legitimate_proxy" for row in current)
+    legit_in_scope = sum(row.rate_scope == scope and proxy(row) == "legitimate_proxy" for row in current)
     suspicious = totals["suspicious_proxy"]
     result["estimate"] = {
         "legitimate_proxy_n": legit, "legitimate_proxy_disrupted": marked["legitimate_proxy"],
@@ -192,7 +191,7 @@ def replay_rate(workload: Workload, evidence: Evidence, scope: str, rate: int, r
 
 
 def assess_cache(workload: Workload, evidence: Evidence, proposal: dict, result: dict,
-                 probe: CacheProbe | None, now: datetime) -> dict:
+                 probe: CacheProbe | None, now: datetime, blocks: list[dict]) -> dict:
     if probe is None or probe.workload_id != workload.workload_id or probe.capability != workload.fallback_capability:
         return outcome(result, "insufficient_evidence", "cache_probe_missing_or_unbound")
     age = (now - probe.snapshot_at).total_seconds() if probe.snapshot_at is not None else None
@@ -212,12 +211,13 @@ def assess_cache(workload: Workload, evidence: Evidence, proposal: dict, result:
         return outcome(result, "rejected", "cache_expires_during_candidate_ttl")
 
     start = datetime.fromisoformat(result["window"]["start"])
-    sample = [row for row in evidence.samples.get(start, [])
+    sample = [row for row in evidence.replay
               if row.workload_id == workload.workload_id and row.source == "app"
+              and start <= row.timestamp < start + RATE_WINDOW
               and row.route_group == "catalog" and row.method == "GET" and not row.degraded_mode]
     dependency = [row.dependency_latency_ms for row in sample if row.dependency_latency_ms is not None]
     p95 = percentile95(dependency)
-    baseline = evidence_blocks(evidence.minutes)[2]["metrics"]["baseline"]["dependency_p95_ms"]
+    baseline = blocks[2]["metrics"]["baseline"]["dependency_p95_ms"]
     if len(dependency) < 5 or baseline is None or p95 < baseline + 100:
         return outcome(result, "insufficient_evidence", "dependency_relief_not_supported")
     result["estimate"] = {
@@ -232,10 +232,11 @@ def assess_cache(workload: Workload, evidence: Evidence, proposal: dict, result:
 
 
 def validate_proposals(workload: Workload, evidence: Evidence, proposals: list[dict],
-                       cache_probe: Callable[[], CacheProbe] | None = None) -> list[dict]:
+                       cache_probe: Callable[[], CacheProbe] | None = None, *,
+                       blocks: list[dict] | None = None) -> list[dict]:
     """Compare immutable drafts against one observation minute and its preceding history."""
     current = evidence.minutes[-1]
-    coverage = evidence.summary["coverage"]
+    history_error = replay_history_error(evidence)
     probe = None
     probe_taken = False
     results = []
@@ -245,16 +246,16 @@ def validate_proposals(workload: Workload, evidence: Evidence, proposals: list[d
             "method": {"waf_rate_limit": "rolling_rate_replay", "enable_cached_reads": "cache_eligibility"}.get(
                 proposal["type"], "none"),
             "window": {"start": current["start"], "end": current["end"]},
-            "coverage": {"sample_n": current["sample_n"], "observed_requests": current["observed_requests"]},
+            "coverage": {"sample_n": current["sample_n"], "observed_requests": current["observed_requests"],
+                         "replay_complete": history_error is None},
             "estimate": None, "cache_observation": None,
         }
         if proposal["type"] == "observe":
             result = outcome(result, "observe", "no_workload_change")
         elif error := scope_error(workload, proposal):
             result = outcome(result, "rejected", error)
-        elif any(coverage.get(source, {}).get(key) for source in ("app", "waf")
-                 for key in ("truncated", "malformed")):
-            result = outcome(result, "insufficient_evidence", "source_truncated_or_malformed")
+        elif history_error:
+            result = outcome(result, "insufficient_evidence", history_error)
         elif proposal["type"] == "waf_rate_limit":
             result = replay_rate(workload, evidence, proposal["route_group"],
                                  proposal["parameters"]["requests_per_minute"], result)
@@ -262,7 +263,8 @@ def validate_proposals(workload: Workload, evidence: Evidence, proposals: list[d
             if not probe_taken and cache_probe:
                 probe = cache_probe()
                 probe_taken = True
-            result = assess_cache(workload, evidence, proposal, result, probe, datetime.now(timezone.utc))
+            result = assess_cache(workload, evidence, proposal, result, probe, datetime.now(timezone.utc),
+                                  blocks if blocks is not None else evidence_blocks(evidence.minutes))
         results.append(result)
     return results
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef } from "react";
 import {
   Activity,
   Database,
@@ -13,11 +13,10 @@ import {
   UserCheck,
 } from "lucide-react";
 import type {
-  AuthSession,
   DataProvenance,
   OperatorPermissionRole,
 } from "../types/frostwatch";
-import { formatRemainingUntil, formatUtcTime } from "../utils/formatters";
+import { formatUtcTime } from "../utils/formatters";
 
 export type TelemetryPreset = "foundation" | "demo";
 export type FixtureDataset = "sandbox_eval" | "mock_lifecycle" | "baseline_eval";
@@ -32,7 +31,6 @@ interface TopBarProps {
   lastUpdatedAt: string | null;
   liveApiConnected: boolean;
   sessionExpired: boolean;
-  authSession: AuthSession | null;
   operatorRole: OperatorPermissionRole | null;
   liveApplyEnabled: boolean | null;
   livePolling: boolean;
@@ -89,7 +87,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastUpdatedAt,
   liveApiConnected,
   sessionExpired,
-  authSession,
   operatorRole,
   liveApplyEnabled,
   livePolling,
@@ -105,23 +102,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onResetFixtures,
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const expiresAtMs = authSession?.expiresAtMs ?? null;
-
-  useEffect(() => {
-    if (!expiresAtMs) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
-    return () => window.clearInterval(id);
-  }, [expiresAtMs]);
-
   const badge = PROVENANCE_BADGE[provenance];
   const isOperator = operatorRole === "operator";
   const canTogglePause = liveApiConnected && !sessionExpired && isOperator && !pauseBusy;
-
-  const sessionExpiry = expiresAtMs
-    ? formatRemainingUntil(new Date(expiresAtMs).toISOString(), nowMs)
-    : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950 text-slate-100">
@@ -271,7 +254,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? "Session Expired — Re-authenticate"
               : liveApiConnected
                 ? "Live API Connected"
-                : "Sign In / Live API"}
+                : "Connect Live"}
           </button>
 
           {liveApiConnected && !sessionExpired && (
@@ -294,9 +277,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onTogglePause}
               title={
                 sessionExpired
-                  ? "Re-authenticate before changing pause state"
+                  ? "Reconnect the local operator before changing pause state"
                   : !isOperator
-                    ? "Operator role required ('readers' group cannot call POST /pause)"
+                    ? "Local operator connection required"
                     : "POST /workloads/{id}/pause (kill switch — rollback remains possible)"
               }
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -333,15 +316,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
 
-          {(authSession || liveApiConnected || sessionExpired) && (
+          {(liveApiConnected || sessionExpired) && (
             <button
               type="button"
               onClick={onLogout}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-red-400/60 hover:bg-red-950/40 hover:text-red-200"
-              title="Clear in-memory Cognito tokens and return to fixtures"
+              title="Disconnect from the local operator and return to fixtures"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              Disconnect
             </button>
           )}
         </div>
@@ -353,12 +336,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>
               Active Source: <strong className="font-medium text-slate-200">{sourceLabel}</strong>
             </span>
-            {authSession && (
+            {liveApiConnected && (
               <span className="inline-flex items-center gap-1.5 font-mono text-slate-300">
                 <UserCheck className="h-3.5 w-3.5 text-teal-400" />
-                {authSession.username || authSession.subject || "cognito-user"} · role=
-                {authSession.role}
-                {sessionExpiry ? ` · token=${sessionExpiry.label}` : ""}
+                Local AWS session · operator
               </span>
             )}
           </div>

@@ -1,6 +1,83 @@
 # Frostwatch implementation status
 
-Last verified 17 Dec 2026. The foundation stack and Frosty Finds demo remain deployed in Sydney.
+Last live integration verification: 18 December 2026. The reviewed engine package is running in Sydney. Live apply is disabled on all three operator functions; the storefront fault delay is zero, degraded mode is off, configuration version is 9, and there is no active mitigation.
+
+## Final live demonstration and deployment
+
+- The fixed two-turn Nova Micro Analyst correctly identified the controlled slow dependency with confidence 0.80. Cedar permitted a catalog-only, 300-second cached-read action and the human approved the exact digest through the loopback operator backend. Actual application p95 fell from 417.736 ms to 102.355 ms (75.5%), with 13 cached reads, three successful shopper probes and zero server errors. The responder recorded recovered and then verified automatic TTL rollback. Health and catalog returned HTTP 200 after restoration. See the [sanitized live report](LIVE_DEMONSTRATION.md).
+- Fresh CDK synthesis produced 147 resource definitions. The private 84,080-byte template is retrieved by CloudFormation using a short-lived SigV4 presigned GET; public access blocks, encryption and TLS policy remain intact. The reviewed change set had 37 modifications and no additions, removals or definite replacements.
+- Three CloudFormation executions rolled back with invalid delegated security tokens on the Lambda updates, including a Toolkit execution. No existing CloudFormation execution role was available. With explicit owner authorization the same reviewed package was updated directly on the three existing operator Lambdas using current revision IDs, and the Watcher was configured for the fixed strategy. Their code hashes matched and all reported successful updates. No storefront, data, permissions, schedules or infrastructure provisioning changed.
+- **Remaining drift:** CloudFormation is `UPDATE_ROLLBACK_COMPLETE` with its previous package and no strategy parameter. The actual three functions run the reviewed package; the actual Watcher selects fixed Nova Micro. Both the stack parameter and all actual live-apply environment gates are false. A future update requires resolving the CloudFormation delegated-token failure and reviewing reconciliation against the actual deployed state. The direct update was a scoped hackathon exception.
+- The local dashboard uses the existing AWS session via a loopback-only service, with exact-origin mutation checks and the same decision journal. Live reads returned HTTP 200, non-local mutation origins returned 403, and an exact approved action completed the live lifecycle. A demo Cognito identity was previously provisioned but was unused for the successful run. The existing public operator API remains protected and apply-disabled; removal of obsolete AWS authentication resources is deferred until a reviewed stack update is possible.
+- Adaptive investigation remains an experimental selectable strategy. Latest refinement produced one partial diagnosis and no complete model diagnoses across two reused cases; it did not establish incremental quality or mitigation availability. The successful live run used fixed Nova Micro only. No additional evaluation was performed to establish general accuracy.
+
+## Adaptive incident investigation
+
+The local scheduled runtime code uses the adaptive Strands Analyst with the existing Nova Micro model ID. Nova Lite and the previous fixed two-turn Analyst remain selectable through the evaluation CLI. The adaptive Agent receives a compact numeric summary and competing hypotheses. It can request traffic history, registered-route behavior, dependency health and WAF correlation/coverage from the already collected capture and healthy baseline. A structured submission ends the turn. The exact delivered aggregate projection and distinct query names are recorded; raw events, identifiers and simulator labels are excluded.
+
+| Budget | Current adaptive setting |
+|---|---|
+| Model | At most four attempted model calls, 1,500 output tokens per call |
+| Tools | At most six permitted tool calls, including submission; repeated or invalid requests terminate the investigation |
+| Evidence | At most 6,000 characters per delivered payload and 12,000 total; the SDK projected input ceiling is 8,000 tokens per model call when available |
+| Time | At most 42 seconds per investigation; scheduled execution additionally reserves 25 seconds of remaining Lambda time for response preparation. The model uses one SDK attempt with two-second connection and eight-second read timeouts. Calls are gated by remaining time, including margin for the bounded journal reservation. |
+| Scheduled daily allowance | At most 12 attempted calls per UTC day, via conditional journal reservations before each model turn. The previous daily record's two-call reservations remain charged. Unused turns require no reservation; an attempt reserved before a timeout remains charged. |
+
+The adaptive model submits assessments, short comparison IDs, reasons, overall confidence, uncertainty and abstention. Python checks the delivered measurements, their direction and completeness, then derives the diagnosis, severity, references and limitations. See the [incident contract](INCIDENT_CONTRACT.md). Invalid hypotheses are withheld independently. Malformed findings, no valid hypotheses, exhausted budgets and timeouts fall back to rules. Diagnostic sufficiency remains separate from confidence and mitigation eligibility.
+
+### Submission refinement and Nova Micro regression, 18 December 2026
+
+**One partial model diagnosis, zero complete model diagnoses across two reused cases.** Flood ended with `content_filtered` before submission and rules correctly identified the flood. Mixed submitted a valid structure. The flood component passed. The model treated login failures as counterevidence to scraping, claimed a slowdown despite falling latency and omitted the demand citation. Only login drafts were generated. All three failed synthetic replay eligibility. Both incidents remained observed.
+
+The adaptive-only run used six of eight permitted attempts, 17,748 input tokens, 825 output tokens and 12.000 seconds of summed investigation time. There were eight evidence reads. The saved fixed and rules-only results supplied the comparison. The [evaluation report](ADAPTIVE_ANALYST_EVALUATION.md#submission-refinement-regression) details the replay, new results and recommendation. The two unused attempts were left unused. No model switch, expanded evaluation, deployment, infrastructure change, workload traffic or mitigation occurred. The owned Sydney stack reported live apply disabled.
+
+**Verified locally with the installed Strands SDK and stubbed Converse responses**
+
+- A straightforward flood submitted a supported diagnosis in one turn from the initial evidence. A mixed incident used three turns and five distinct queries, retrieved minute history and retained two supported hypotheses with exact aggregate measurements. Explicit abstention withheld changes even with high reported confidence.
+- Independent validation retained a valid flood assessment while withholding unsupported slowdown and a fabricated scraping reference. Unretrieved references, invalid overall findings and conflicting evidence without grounding failed closed.
+- Repeated and invalid tool requests, submission combined with retrieval, excessive tool calls, four-call exhaustion, rejected daily reservations, elapsed-time and evidence-size limits, SDK timeout, projected input ceiling and unreserved transport were checked. Local journal doubles verified legacy-day accounting, the 12-call maximum, UTC reset and conditional conflict denial.
+- Identical offline evidence reached the three-strategy comparison interface. The prior fixed two-turn flow completed under SDK stubs. In earlier verification, all 16 existing rules-only scenarios retained their classifications, and the core-engine regression script, existing response smoke harness (including all 13 zero-write denial cases) and dashboard typecheck/six tests passed.
+
+```powershell
+python -m scripts.check_analyst
+python -m scripts.check_engine
+python -m scripts.investigate evaluate
+python -m scripts.investigate evaluate-refinement --probe-local-cache
+```
+
+The original local verification established a proposed comparison of rules, the fixed Analyst and adaptive Micro on two held-out scenarios using the [incident contract](INCIDENT_CONTRACT.md#run-locally), with a maximum of 12 model attempts and 16,400 output tokens. The SDK input limit is a projected ceiling, rather than an exact measured token bound. That local verification made no live Bedrock calls, AWS writes, deployments, live traffic or mitigations. The AWS Toolkit documentation connection failed its startup handshake; the local Bedrock skill and pinned SDK source were used for reference. Live evaluation results are recorded below. Live Lambda timing remains unverified. Nonstreaming requests rely on SDK timeouts; pathological network delays cannot be preempted by the local checks. The investigation is restricted to the existing capture and healthy baseline, and abstains when those observations cannot resolve competing explanations.
+
+## Original controlled Nova Micro evaluation — 18 December 2026
+
+The authorized Sydney comparison used 12 attempted Converse calls in total (eight initial, four diagnostic). Free plan active, USD 138.03 available at preflight; Nova Micro availability and authorization confirmed. The owned stack was `UPDATE_COMPLETE` with `EnableLiveApply=false`. Both held-out cases triggered the Watcher. Rules correctly classified flood and mixed flood/scraping. The fixed Analyst completed one validated mixed finding, falling back on flood. Adaptive retrieved four evidence views per case but both findings fell back: flood had invalid measurement references and mixed omitted required hypothesis limitations. Bounded diagnostic replay reproduced the failures. The adaptive workflow did not demonstrate incremental diagnostic value, valid early completion or improved mitigation availability on these cases. No change passed sandbox validation; six fixed-strategy rate drafts were synthetic estimates only. The conditional eight-case expansion was withheld after the failed smoke gate. No prompt, engine, scheduled allowance, infrastructure or live apply changes were made.
+
+The [controlled evaluation report](ADAPTIVE_ANALYST_EVALUATION.md) includes per-case classifications, validation failures, trace examples, token usage (30,229 input and 4,849 output), elapsed time, limitations and reproduction artifacts. No store traffic, enforcement or measured recovery occurred.
+
+## Core engine reliability and mitigation comparison
+
+Implemented the approved changes to the local engine and scheduled-runtime source. Existing evidence retention, read limits, model budget, Cedar authorization, exact proposal approval and response lifecycle are preserved.
+
+| Change | Local verification |
+|---|---|
+| Complete transient replay | The joined WAF-shaped fixture retained 232 observations over six minutes, including 81 in the observation minute. Every persisted sample remained capped at 20. Mocked persistence excluded transient scope, source key and edge time. Missing rows, missing joins and source truncation prevented rate drafting and validation. Synthetic grouping remained ineligible for WAF clearance. |
+| Consistent scope | Checked the existing WAF rule shape against the shared matcher for exact paths, catalog descendants, login descendants, stage-prefixed variants and incorrect HTTP methods. Adding 24 excluded login requests did not change rate alternatives, scoped replay count or estimated suspicious reduction. |
+| Candidate comparison | Generated 10, 17 and 24 request-per-minute alternatives on the same mock joined traffic. Estimated suspicious reductions were 26/46, 12/46 and 1/46 respectively, with 0/11 scoped legitimate disruptions and zero affected unknowns for each. Selected 10 requests/minute. Reversing candidate and result order preserved selection. A shared source triggered collateral rejection. The mocked scheduled entry point used the selected ID even after drafts were reordered. Supported cache relief has explicit preference over traffic restriction when both mechanisms are eligible. |
+| Detection reliability | Six consecutive flood minutes remained anomalous with a frozen baseline; the first and sixth triggered investigation, with cooldown between them. Two clean minutes enabled recovery and the baseline resumed gradual adaptation. A distinct scraping signal triggered despite recent login investigation. Duplicate and stale windows, truncated evidence, and streak resets were checked. |
+| Cache and safety | A local cache fixture used all 24 catalog observations while preserving the isolated-probe denial. The existing response smoke harness passed exact-digest approval, conditional writes, ownership, resolution, TTL cleanup and rollback. All 13 denial cases caused zero mocked target writes. Additional local checks passed interrupted apply and drift escalation. |
+
+Both local and scheduled investigation paths now maintain a bounded healthy-minute baseline and mechanism cooldown state. The scheduled path persists only aggregate Watcher state with a refreshed expiration matching the existing aggregate retention interval. A long collection outage requires warm-up again. The model still receives its existing evidence blocks and is not invoked on normal or insufficient-evidence observations. Optional incident fields expose replay completeness, actual baseline windows, streaks and selection rationale while preserving the version 1 dashboard contract.
+
+**Local reproduction**
+
+```powershell
+python -m scripts.check_engine
+python -m scripts.investigate evaluate
+python -m scripts.investigate evaluate-refinement --probe-local-cache
+```
+
+All six original scenarios and ten refinement scenarios preserved the expected rule-based classifications and observe-only behavior, with zero Bedrock calls. The focused checks used mock joined application/WAF observations and a mock validated model finding to exercise promising candidates. The cached-read probe used the isolated storefront repository. Dashboard TypeScript checking and all six existing dashboard tests passed with the additive contract fields. These are local results, not measured deployed enforcement or verified live recovery.
+
+Remaining limitations: source read caps and late log delivery can still prevent a complete replay. Rate replay remains an approximation and the existing conservative legitimate-proxy and unknown-impact gates remain. Cold-start history assumes the warmed observations are healthy; a sustained change freezes adaptation until clean observations resume, and low-traffic workloads can still lack evidence. The Analyst's investigation tools and inference budget are unchanged. No AWS resource, live configuration, deployment, live apply setting, storefront or closure report was changed.
 
 ## Final integration audit
 

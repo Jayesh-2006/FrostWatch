@@ -22,10 +22,10 @@ Errors use `{error, message}`. Status codes include `400` for malformed input, `
 
 | Field | Contract |
 |---|---|
-| `decision` | `normal`, `insufficient_evidence`, `anomaly`, `duplicate`, or `cooldown`. An anomaly starts investigation. Normal and insufficient evidence skip inference. |
-| `incident` | Present for `anomaly` and `duplicate`. A duplicate returns the stored incident for the same workload and observation minute. |
+| `decision` | `normal`, `insufficient_evidence`, `anomaly`, `duplicate`, `stale`, or `cooldown`. An anomaly starts investigation. Normal, stale and insufficient evidence skip inference. |
+| `incident` | Present for `anomaly`, and for a duplicate when a stored incident exists for the same workload and observation minute. |
 
-The baseline is the preceding five complete UTC minutes, using the median of each metric. The Watcher requires at least ten app events per baseline minute and rejects explicitly truncated sources. The local runner uses SQLite for deduplication and cooldown. The deployed Watcher conditionally claims a DynamoDB window before inference, enforces the five-minute workload cooldown, and reserves at most six investigated anomalies per UTC day for Nova Micro.
+The baseline is the median across the registered number of healthy minutes (five by default). A cold start requires at least ten app events per baseline minute with the default settings. Anomalous minutes do not enter the baseline. Consecutive clean observations permit gradual adaptation, resuming after two clean minutes by default. Truncated or malformed evidence and missed windows interrupt streaks. After a collection gap longer than the aggregate retention interval, warm-up starts again. SQLite and the scheduled Watcher's conditional DynamoDB state update share this logic. The scheduled Watcher reserves each attempted inference against a maximum of 12 model calls per UTC day. Historical two-call reservations remain charged on the transition day. The default five-minute cooldown applies to assessed mechanisms; an independent emerging mechanism can trigger investigation.
 
 ## Incident
 
@@ -34,25 +34,42 @@ The baseline is the preceding five complete UTC minutes, using the median of eac
 | `schema_version` | Integer, currently `1`. |
 | `incident_id`, `workload_id` | Stable UUID for a workload and observation window end, and registered workload identifier. |
 | `opened_at` | UTC creation timestamp. Replay observation timestamps still come from the input. |
-| `observation_window`, `baseline_window` | Objects with ISO 8601 UTC `start` and exclusive `end`. |
-| `state` | The investigation producer emits `PLANNED` for change drafts and `OBSERVED` otherwise. A response record can additionally use the lifecycle states below. |
+| `observation_window`, `baseline_window` | Objects with ISO 8601 UTC `start` and exclusive `end`. The baseline window encloses the actual healthy observations, which can be nonconsecutive. |
+| `baseline_minutes`, `anomaly_streak`, `signal_streaks` | Optional list of actual healthy minute windows, count of consecutive anomalous observation minutes, and consecutive counts per active Watcher signal. Earlier incidents can omit these fields. |
+| `state` | The current investigation producer emits `PLANNED` when a sandbox-supported change is selected and `OBSERVED` otherwise, including when all drafts were withheld. Earlier saved incidents may use `PLANNED` for generated drafts. A response record can additionally use the lifecycle states below. |
 | `primary_type` | `bot_flood`, `scraping`, `slow_database`, `genuine_surge`, `mixed`, or `unknown`. |
 | `confidence`, `severity`, `summary` | Confidence in [0,1], uncalibrated. Severity is `low`, `medium`, or `high`. Render the summary as plain text. |
-| `hypotheses` | Array of objects with `type`, `assessment` (`supported`, `possible`, or `contradicted`), `reason`, and `evidence_refs`. Mixed Bedrock findings require two supported hypotheses. The rules fallback may offer zero or more tentative hypotheses. |
+| `hypotheses` | Array of objects with `type`, `assessment` (`supported`, `possible`, or `contradicted`), `reason`, and `evidence_refs` (supporting references for adaptive findings). Adaptive hypotheses additionally include `conflicting_evidence_refs`, structured `measurements`, and observed `limitations` codes. Mixed Bedrock findings require two supported hypotheses. The rules fallback may offer zero or more tentative hypotheses. |
 | `evidence_refs`, `evidence` | References resolve within the incident by block `id` (`traffic`, `login`, `catalog`). Each block has `metrics.current` and `metrics.baseline`. Metric values are counts, fractions from 0 to 1, latency in ms, intervals in seconds, or null when unavailable. Current WAF counts are independent of app counts. |
-| `coverage` | Evidence-provider coverage metadata. Fixture WAF is unavailable. Display missing, truncated and late telemetry alongside evidence. |
+| `coverage` | Evidence-provider coverage metadata. Fixture WAF is unavailable. Optional `replay` reports `complete`, `reason`, `rate_complete`, `rate_reason`, and `retained_events` (with a bounded `limit` for fresh collection). Complete describes the observed capture; late events remain possible. Display missing, truncated and late telemetry alongside evidence. |
 | `watcher_signals`, `initial_hypotheses` | Deterministic threshold reasons and tentative classifications, generated independently of Bedrock. |
-| `analysis_source`, `analysis_error`, `model_usage` | `bedrock` for validated model output or `rules` for the local fallback. Error is nullable. Usage includes attempted model calls and, when available, the model ID, tool reads, and input/output tokens. |
-| `proposed_actions` | Array with an observe option first, followed by up to three typed change candidates. |
+| `analysis_source`, `analysis_error`, `model_usage` | `bedrock` for validated model output or `rules` for the local fallback. Error is nullable. Usage includes reserved model attempts and, when available, `strategy`, `transport_calls`, tool attempts and permitted calls, evidence reads and characters, finding submissions, elapsed time, and input/output tokens. Reservations can be charged before transport. |
+| `evidence_sufficiency`, `abstain`, `hypothesis_validation` | Optional adaptive diagnostic sufficiency (`sufficient`, `partial`, or `insufficient`), explicit abstention, and per-hypothesis validation rejection codes. These describe diagnosis and are independent of model confidence and mitigation eligibility. Rules-only assessments are insufficient for changes. |
+| `investigation_evidence`, `investigation_queries` | Optional exact allowlisted evidence delivered to the adaptive Analyst, merged by block ID, and the distinct retrieval names used. Entries contain `metrics.current`, `metrics.baseline`, and limitation codes. Traffic history can include numeric `recent_minutes` and `healthy_minutes` with UTC starts. `waf` contains WAF metric comparisons and capture-level coverage counts prefixed with `capture_`; capture counts have no baseline value. |
+| `proposed_actions` | Array with an observe option first, followed by up to three distinct rate alternatives per eligible scope and at most one eligible cache candidate. All alternatives use the same evidence. |
 | `sandbox_results` | Optional array of validation results keyed by `action_id`. Earlier stored incidents can omit it. |
+| `selected_action`, `selection_rationale` | Optional selected supported action ID (null when observing) and the deterministic comparison explanation. Selection makes no approval or execution decision. |
 
-The Bedrock agent sees an allowlisted numeric evidence projection through a fixed read-only Strands tool. It has no live-telemetry or write tools. The model assesses competing hypotheses. The engine validates cited evidence, checks basic factual prerequisites for supported hypotheses, and derives `primary_type` from their support. The planner builds drafts from supported findings, workload capabilities, and observed traffic. Fallback findings remain observe-only. Free-text reasons and expected outcomes are hypotheses for display.
+The adaptive Strands Analyst starts with a compact numeric summary, Watcher signals, and competing hypotheses. It can call `traffic_history`, `route_behavior(route)` for login or catalog, `dependency_health`, and `waf_observations` against the already collected workload evidence and known healthy baseline. `submit_finding` ends the investigation and must be called alone. The tools accept no paths, raw logs, arbitrary time ranges, queries or mutations. The fixed two-turn Analyst remains available for evaluation.
+
+The adaptive submission contains `hypotheses`, `confidence`, `uncertainty` and `abstain`. Each hypothesis supplies `type`, `assessment`, `reason` and applicable `support` or `conflict` ID lists. The numeric evidence blocks expose a `comparisons` map. Python resolves only published comparisons, copies measured pairs and observed limitations into the incident and maps IDs back to the existing block references. Traffic history and WAF coverage provide context. The adaptive model no longer submits numeric values, minute selectors or limitation codes. Previously stored historical measurements retain their original meaning.
+
+| ID | Block | Required support |
+|---|---|---|
+| L1 | login | Login failures increased. |
+| C1 | catalog | Requests increased and at least one comparable top-client share or rapid-repeat count increased. Low client coverage disqualifies support. |
+| D1 | catalog | Dependency p95 increased by more than 100 ms with at least five samples on each side. |
+| T1 | traffic | Requests increased and client breadth at least doubled, with at least 80% coverage on both sides and current top-client share at most 25%. |
+
+Incomplete application collection prevents support. Contradiction requires a contrary measured comparison for the same mechanism. A tentative demand explanation may cite verified login or catalog abuse indicators as competing evidence. Duplicate hypotheses invalidate the submission. Independently invalid evidence claims are withheld. If none survive, malformed or unsupported submissions fall back to rules. Explicit abstention produces an unknown, observe-only diagnosis. Only supported mechanisms determine the primary classification. Display severity is low without support, medium for one mechanism and high for mixed. The summary includes qualitative uncertainty. Neither free text nor severity grants mitigation eligibility.
+
+The ordinary `evidence` array retains the Watcher aggregates for the dashboard, with a WAF comparison block added if retrieved. The adaptive projection in `investigation_evidence` is the authoritative record of what the model was shown. The planner, sandbox, policy and worker retain their existing responsibilities and mandatory model participation for eligible changes.
 
 ## Proposal
 
 | Field | Contract |
 |---|---|
-| `action_id` | Stable incident UUID plus catalogue entry ID. |
+| `action_id` | Stable incident UUID plus catalogue entry ID, with the rate limit appended for distinct rate alternatives. Treat the ID as opaque. |
 | `type` | `observe`, `waf_rate_limit`, or `enable_cached_reads`. |
 | `target_ref` | Logical workload identifier. A later backend resolves the registered AWS binding. |
 | `route_group` | `login` or `catalog` for changes, null for observe. |
@@ -71,19 +88,19 @@ Display candidates as drafts. Present sandbox predictions independently of polic
 | `kind`, `method` | `kind` is `prediction`. Method is `rolling_rate_replay`, `cache_eligibility`, or `none` for observe. |
 | `status`, `reason` | `supported`, `rejected`, `insufficient_evidence`, or `observe`, with a stable machine-readable reason. `supported` means the candidate passed this replay screen. It grants no approval or authority to apply. |
 | `window` | Same observation window for every candidate. Rate replay also reads the preceding 60 seconds to initialize the counters. |
-| `coverage` | Observed and sampled request counts. Rate replay also reports the grouping source and keyed-sample counts in scope across the replay and warm-up window. |
+| `coverage` | Observed and persisted-sample request counts, with optional `replay_complete`. Rate replay also reports the grouping source and counts from the complete in-memory replay in scope across the observation and warm-up window. The latter counts can exceed the persisted sample count. |
 | `estimate` | Nullable. Rate estimates contain `legitimate_proxy_n`, `legitimate_proxy_disrupted`, `legitimate_proxy_disruption_fraction`, `suspicious_proxy_n`, `suspicious_proxy_reduced`, `suspicious_proxy_reduction_fraction`, `unknown_n`, `unknown_affected`, and `would_limit_total`. Fractions range from 0 to 1 and are null without a denominator. Cache estimates include the sample count, potential live dependency reads avoided in that sample, and the observed and baseline dependency p95 in milliseconds. |
 | `cache_observation` | Nullable read-only probe metadata with `source`, `checked_at`, snapshot age, maximum age, whether the probe served from cache, measured probe latency in ms, and whether the snapshot remains fresh through the candidate TTL. An isolated storefront observation describes local execution only. |
 
-Rate replay approximates one-minute WAF limits. Its legitimate proxy uses successful login, cart, and checkout signals. Its suspicious proxy uses repeated failed logins or repeated catalog reads. Unclassified traffic stays unknown. Render estimated counts separately from any eventual WAF enforcement results. AWS replay derives an ephemeral grouping key from the WAF-observed address and uses the WAF timestamp. Unjoined records, capped samples, affected unknown traffic, and sparse legitimate proxies can lead to insufficient evidence. Synthetic client grouping is useful for local comparison and cannot clear a source-IP draft.
+Rate replay approximates one-minute WAF limits. Its legitimate proxy uses successful login, cart, and checkout signals. Its suspicious proxy uses repeated failed logins or repeated catalog reads. Unclassified traffic stays unknown. Render estimated counts separately from any eventual WAF enforcement results. AWS replay derives an ephemeral grouping key from the WAF-observed address and uses the WAF timestamp. The shared scope uses exact POST login paths and GET catalog paths (including descendants), with both registered stage forms. The transient history is separate from stored samples. Unjoined or inconsistent records, incomplete history, affected unknown traffic, and sparse legitimate proxies can lead to insufficient evidence. Synthetic client grouping is useful for local comparison and cannot clear a source-IP draft.
 
 Rate estimates may also include `scoped_legitimate_proxy_n` and `scoped_legitimate_proxy_disruption_fraction`. The latter is null when there are no legitimate proxies in the candidate's route group. The safety screen uses the scoped denominator so unaffected shoppers elsewhere do not dilute estimated disruption.
 
-Cache impact counts potentially avoided live reads in the sample. The scheduled Watcher invokes the registered IAM-only, read-only cache probe for deployed cache candidates. The probe exercises the actual cached-read code with a durable snapshot and an ephemeral config. The CLI's isolated cache evidence cannot clear deployed Cedar policy.
+Cache impact counts potentially avoided live reads in the complete collected observation. The scheduled Watcher invokes the registered IAM-only, read-only cache probe for deployed cache candidates. The probe exercises the actual cached-read code with a durable snapshot and an ephemeral config. The CLI's isolated cache evidence cannot clear deployed Cedar policy. When both cache relief and rate restriction pass validation, the selection prefers cache relief before restricting traffic. Rate alternatives are ranked by lower unknown and legitimate disruption, higher suspicious traffic reduction and evidence coverage, with stable tie-breakers.
 
 ## Policy and response lifecycle
 
-The following optional fields match the dashboard's existing extension points. `rollback` and `incident_report` are additional fields the dashboard can consume when available. The Watcher envelope, existing incident fields, `sandbox_results`, and `schema_version: 1` retain their existing meanings. A plain investigation record omits the response fields.
+The following optional fields match the dashboard's existing extension points. `rollback` and `incident_report` are additional fields the dashboard can consume when available. The Watcher envelope, existing incident fields, `sandbox_results`, and `schema_version: 1` remain compatible with earlier records. A plain investigation record may include `selected_action`; policy, approval, execution and restoration fields appear when the response worker prepares or advances a change.
 
 | Field | Contract |
 |---|---|
@@ -112,14 +129,21 @@ Measurement windows are complete UTC minutes with `start`, `end`, `collected_at`
 ## Run locally
 
 ```powershell
+python -m scripts.check_analyst
 python -m scripts.investigate evaluate
 python -m scripts.investigate capture
-python -m scripts.investigate evaluate --bedrock
-python -m scripts.investigate evaluate --model lite --probe-local-cache
-python -m scripts.investigate evaluate-refinement --model micro --probe-local-cache
+python -m scripts.investigate evaluate-refinement --probe-local-cache
 ```
 
 The optional `live --watch` CLI mode uses existing CloudWatch evidence and a two-minute ingestion lag by default. Bedrock is opt-in with `--bedrock`. Use a separate `--db` for historical captures and for live watching. The deployed EventBridge schedule uses its own bounded Watcher and DynamoDB journal.
 
-`--model micro` and `--model lite` select the in-Region model and imply Bedrock. `--bedrock` uses the measured default, Micro. `compare-models` explicitly runs the two-model, five-fixture comparison.
+`--model micro` and `--model lite` select the in-Region model and imply Bedrock. `--bedrock` defaults to the adaptive Analyst using Micro; `--strategy fixed --bedrock` runs the prior two-turn baseline. `compare-models` retains the fixed comparison by default, with `--strategy adaptive` available. These options invoke Bedrock.
+
+The original comparison used this command. These two fixtures now serve as development regression cases. Running it again requires a new model-call allowance.
+
+```powershell
+python -m scripts.investigate compare-strategies --bedrock --model micro --fixture-suite held_out --scenario flood --scenario mixed
+```
+
+This pair of cases permits at most 12 model attempts (four fixed and eight adaptive), 16,400 generated output tokens, and an estimated input ceiling of 8,000 tokens per model call when the SDK estimate is available. It uses local telemetry fixtures and invokes the real selected model only when explicitly run. See the [evaluation report](ADAPTIVE_ANALYST_EVALUATION.md) for the original comparison and the subsequent adaptive-only run.
 

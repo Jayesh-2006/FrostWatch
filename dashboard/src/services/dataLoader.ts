@@ -212,11 +212,13 @@ function assertValidAccessToken(bearerToken: string): string {
   return trimmed;
 }
 
-function buildHeaders(bearerToken: string, jsonBody = false): Record<string, string> {
+function buildHeaders(baseUrl: string, bearerToken?: string, jsonBody = false): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
-    Authorization: `Bearer ${assertValidAccessToken(bearerToken)}`,
   };
+  if (baseUrl !== "/operator") {
+    headers.Authorization = `Bearer ${assertValidAccessToken(bearerToken ?? "")}`;
+  }
   if (jsonBody) {
     headers["Content-Type"] = "application/json";
   }
@@ -240,13 +242,13 @@ async function readApiError(res: Response, path: string): Promise<OperatorApiErr
 export async function fetchLiveOperatorSnapshot(params: {
   baseUrl: string;
   workloadId: string;
-  bearerToken: string;
+  bearerToken?: string;
 }): Promise<LiveApiSnapshot> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
     throw new Error("Operator API base URL is required.");
   }
-  const headers = buildHeaders(params.bearerToken);
+  const headers = buildHeaders(base, params.bearerToken);
 
   const getJson = async <T>(path: string): Promise<T> => {
     const res = await fetch(`${base}${path}`, { headers });
@@ -318,12 +320,12 @@ export async function fetchLiveOperatorSnapshot(params: {
 export async function fetchLiveIncidentDetail(params: {
   baseUrl: string;
   incidentId: string;
-  bearerToken: string;
+  bearerToken?: string;
 }): Promise<IncidentRecord> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/incidents/${encodeURIComponent(params.incidentId)}`;
   const res = await fetch(`${base}${path}`, {
-    headers: buildHeaders(params.bearerToken),
+    headers: buildHeaders(base, params.bearerToken),
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -341,13 +343,13 @@ export async function submitOperatorDecision(params: {
   incidentId: string;
   proposalDigest: string;
   decision: "approve" | "reject";
-  bearerToken: string;
+  bearerToken?: string;
 }): Promise<IncidentRecord | null> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/incidents/${encodeURIComponent(params.incidentId)}/${params.decision}`;
   const res = await fetch(`${base}${path}`, {
     method: "POST",
-    headers: buildHeaders(params.bearerToken, true),
+    headers: buildHeaders(base, params.bearerToken, true),
     body: JSON.stringify({ proposal_digest: params.proposalDigest }),
   });
   if (!res.ok) {
@@ -370,13 +372,13 @@ export async function toggleWorkloadPause(params: {
   baseUrl: string;
   workloadId: string;
   paused: boolean;
-  bearerToken: string;
+  bearerToken?: string;
 }): Promise<{ paused: boolean }> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/workloads/${encodeURIComponent(params.workloadId)}/pause`;
   const res = await fetch(`${base}${path}`, {
     method: "POST",
-    headers: buildHeaders(params.bearerToken, true),
+    headers: buildHeaders(base, params.bearerToken, true),
     body: JSON.stringify({ paused: params.paused }),
   });
   if (!res.ok) {

@@ -57,6 +57,7 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
                             allowed_pattern=r"(https://[a-zA-Z0-9.-]+(:[0-9]+)?|http://localhost:[0-9]+)/[^\s#]*")
     live = CfnParameter(stack, "EnableLiveApply", default="false", allowed_values=["true", "false"])
     bedrock = CfnParameter(stack, "EnableScheduledBedrock", default="true", allowed_values=["true", "false"])
+    strategy = CfnParameter(stack, "AnalystStrategy", default="adaptive", allowed_values=["adaptive", "fixed"])
     enabled = CfnCondition(stack, "HasOperatorPackage",
                            expression=Fn.condition_not(Fn.condition_equals(key.value_as_string, "")))
     existing = set(stack.node.children)
@@ -114,7 +115,8 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
                                         "OPERATOR_CLIENT_ID": login_client.user_pool_client_id,
                                         "OPERATOR_ISSUER": issuer}, 256, 8)
     watcher, watcher_role = function("Watcher", "infrastructure.operator_runtime.watcher",
-                                     {**runtime, "BEDROCK_ENABLED": bedrock.value_as_string}, 512, 85)
+                                     {**runtime, "BEDROCK_ENABLED": bedrock.value_as_string,
+                                      "ANALYST_STRATEGY": strategy.value_as_string}, 512, 85)
     worker, worker_role = function("Responder", "infrastructure.operator_runtime.responder",
                                     {**runtime, "WORKFLOW_ARN": workflow_arn}, 512, 55)
     policy(operator_role, ["dynamodb:GetItem", "dynamodb:PutItem"], [journal.table_arn])
