@@ -159,7 +159,8 @@ class Foundation(Stack):
         CfnOutput(self, "StorefrontAppId", value=storefront.attr_app_id, condition=host_storefront)
         CfnOutput(self, "StorefrontUrl", value=storefront_url, condition=host_storefront)
         add_operator(self, bucket=bucket, config_table=config_table, telemetry_table=telemetry_table,
-                     app=function, rest=rest, stage_arn=stage_arn, acl=acl, app_logs=app_logs, waf_logs=waf_logs)
+                     app=function, rest=rest, stage_arn=stage_arn, acl=acl, app_logs=app_logs, waf_logs=waf_logs,
+                     app_mode=outputs["AppMode"])
 
     def table(self, logical_id, suffix, partition_key, *, sort_key=None, ttl=None):
         return dynamodb.Table(

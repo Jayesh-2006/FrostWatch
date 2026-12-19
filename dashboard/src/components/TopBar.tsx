@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   Database,
@@ -13,15 +13,18 @@ import {
   UserCheck,
 } from "lucide-react";
 import type {
+  AuthSession,
   DataProvenance,
   OperatorPermissionRole,
 } from "../types/frostwatch";
-import { formatUtcTime } from "../utils/formatters";
+import type { AppRoute } from "../services/cognitoAuth";
+import { formatRemainingUntil, formatUtcTime } from "../utils/formatters";
 
 export type TelemetryPreset = "foundation" | "demo";
 export type FixtureDataset = "sandbox_eval" | "mock_lifecycle" | "baseline_eval";
 
 interface TopBarProps {
+  activeRoute: AppRoute;
   workloadId: string;
   awsRegion: string;
   provenance: DataProvenance;
@@ -31,6 +34,7 @@ interface TopBarProps {
   lastUpdatedAt: string | null;
   liveApiConnected: boolean;
   sessionExpired: boolean;
+  authSession: AuthSession | null;
   operatorRole: OperatorPermissionRole | null;
   liveApplyEnabled: boolean | null;
   livePolling: boolean;
@@ -78,6 +82,7 @@ const PROVENANCE_BADGE: Record<
 };
 
 export const TopBar: React.FC<TopBarProps> = ({
+  activeRoute,
   workloadId,
   awsRegion,
   provenance,
@@ -87,6 +92,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastUpdatedAt,
   liveApiConnected,
   sessionExpired,
+  authSession,
   operatorRole,
   liveApplyEnabled,
   livePolling,
@@ -102,9 +108,23 @@ export const TopBar: React.FC<TopBarProps> = ({
   onResetFixtures,
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const expiresAtMs = authSession?.expiresAtMs ?? null;
+
+  useEffect(() => {
+    if (!expiresAtMs) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, [expiresAtMs]);
+
   const badge = PROVENANCE_BADGE[provenance];
   const isOperator = operatorRole === "operator";
   const canTogglePause = liveApiConnected && !sessionExpired && isOperator && !pauseBusy;
+
+  const sessionExpiry = expiresAtMs
+    ? formatRemainingUntil(new Date(expiresAtMs).toISOString(), nowMs)
+    : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800 bg-slate-950 text-slate-100">
@@ -117,10 +137,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-semibold tracking-tight text-white">
-                  Frostwatch Operations
+                  {activeRoute === "/simulator"
+                    ? "Frostwatch Traffic Simulator"
+                    : "Frostwatch Operations"}
                 </h1>
                 <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  Incident Contract v1
+                  {activeRoute === "/simulator" ? "/simulator" : "Incident Contract v1"}
                 </span>
               </div>
               <p className="font-mono text-[11px] text-slate-400">
@@ -157,7 +179,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!liveApiConnected && !sessionExpired && (
+          {activeRoute === "/" && !liveApiConnected && !sessionExpired && (
             <>
               <select
                 value={provenance === "imported_file" ? "imported" : dataset}
@@ -205,37 +227,41 @@ export const TopBar: React.FC<TopBarProps> = ({
             </>
           )}
 
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json,.jsonl"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                onImportFile(f);
-                e.target.value = "";
-              }
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800"
-          >
-            <FileUp className="h-3.5 w-3.5 text-slate-400" />
-            Import JSON / JSONL
-          </button>
+          {activeRoute === "/" && (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,.jsonl"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    onImportFile(f);
+                    e.target.value = "";
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:bg-slate-800"
+              >
+                <FileUp className="h-3.5 w-3.5 text-slate-400" />
+                Import JSON / JSONL
+              </button>
 
-          {provenance === "imported_file" && (
-            <button
-              type="button"
-              onClick={onResetFixtures}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
-            >
-              <Database className="h-3.5 w-3.5" />
-              Reset Fixtures
-            </button>
+              {provenance === "imported_file" && (
+                <button
+                  type="button"
+                  onClick={onResetFixtures}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  Reset Fixtures
+                </button>
+              )}
+            </>
           )}
 
           <button
@@ -254,7 +280,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? "Session Expired — Re-authenticate"
               : liveApiConnected
                 ? "Live API Connected"
-                : "Connect Live"}
+                : "Sign In / Live API"}
           </button>
 
           {liveApiConnected && !sessionExpired && (
@@ -277,9 +303,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onTogglePause}
               title={
                 sessionExpired
-                  ? "Reconnect the local operator before changing pause state"
+                  ? "Re-authenticate before changing pause state"
                   : !isOperator
-                    ? "Local operator connection required"
+                    ? "Operator role required ('readers' group cannot call POST /pause)"
                     : "POST /workloads/{id}/pause (kill switch — rollback remains possible)"
               }
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -316,15 +342,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
 
-          {(liveApiConnected || sessionExpired) && (
+          {(authSession || liveApiConnected || sessionExpired) && (
             <button
               type="button"
               onClick={onLogout}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-red-400/60 hover:bg-red-950/40 hover:text-red-200"
-              title="Disconnect from the local operator and return to fixtures"
+              title="Clear in-memory Cognito tokens and return to fixtures"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Disconnect
+              Sign Out
             </button>
           )}
         </div>
@@ -336,10 +362,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>
               Active Source: <strong className="font-medium text-slate-200">{sourceLabel}</strong>
             </span>
-            {liveApiConnected && (
+            {authSession && (
               <span className="inline-flex items-center gap-1.5 font-mono text-slate-300">
                 <UserCheck className="h-3.5 w-3.5 text-teal-400" />
-                Local AWS session · operator
+                {authSession.username || authSession.subject || "cognito-user"} · role=
+                {authSession.role}
+                {sessionExpiry ? ` · token=${sessionExpiry.label}` : ""}
               </span>
             )}
           </div>

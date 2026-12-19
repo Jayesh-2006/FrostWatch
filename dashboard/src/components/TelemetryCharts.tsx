@@ -428,9 +428,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         </div>
       ) : (
         <div className="p-6 text-center text-xs text-slate-500">
-          {isLiveApi && !telemetry
-            ? "Connected to Live Operator API — no completed telemetry window persisted yet."
-            : "No telemetry window or incident evidence loaded."}
+          No telemetry window or incident evidence loaded.
         </div>
       )}
     </section>

@@ -461,3 +461,45 @@ export interface LiveApiConfig {
   pollIntervalMs: number;
   cognito: CognitoAuthConfig;
 }
+
+export type SimulationScenario =
+  | "normal"
+  | "flash"
+  | "slow"
+  | "flood"
+  | "scrape"
+  | "mixed";
+
+export type SimulationMode = "live" | "offline";
+
+export type SimulationStatus =
+  | "QUEUED"
+  | "RUNNING"
+  | "STOPPING"
+  | "COMPLETED"
+  | "STOPPED"
+  | "FAILED"
+  | "NEEDS_REVIEW";
+
+export interface StartSimulationRequest {
+  scenario: SimulationScenario;
+  mode: SimulationMode;
+  requests: number;
+  rps: number;
+}
+
+export interface SimulationRun {
+  simulation_id: string;
+  scenario: SimulationScenario | string;
+  mode: SimulationMode | string;
+  requests: number;
+  rps: number;
+  status: SimulationStatus | string;
+  created_at: string;
+  updated_at: string;
+  requested_by: string;
+  completed_requests: number;
+  statuses: Record<string, number>;
+  fault_restored: boolean | null;
+  error: string | null;
+}

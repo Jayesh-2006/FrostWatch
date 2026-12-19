@@ -24,7 +24,7 @@ def update(table, workload_id: str, version: int, delay_ms: int, degraded_mode: 
         raise ValueError("Fault delay must be 0–1500 ms and degraded mode must be boolean.")
     return table.update_item(
         Key={"workload_id": workload_id},
-        ConditionExpression="#version = :expected AND attribute_not_exists(frostwatch_owner)",
+        ConditionExpression="#version = :expected AND attribute_not_exists(frostwatch_owner) AND attribute_not_exists(simulation_owner)",
         UpdateExpression="SET #version = :next, fault_delay_ms = :delay, degraded_mode = :degraded, updated_at = :now",
         ExpressionAttributeNames={"#version": "version"},
         ExpressionAttributeValues={":expected": version, ":next": version + 1, ":delay": delay_ms,

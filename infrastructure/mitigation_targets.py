@@ -171,7 +171,7 @@ class CachedReads:
             update += " REMOVE frostwatch_owner"
         else:
             values[":owner"] = owner
-            condition += "attribute_not_exists(frostwatch_owner)"
+            condition += "attribute_not_exists(frostwatch_owner) AND attribute_not_exists(simulation_owner)"
             update += ", frostwatch_owner = :owner"
         self.table.update_item(Key={"workload_id": self.workload.workload_id},
                                ConditionExpression=condition, UpdateExpression=update,

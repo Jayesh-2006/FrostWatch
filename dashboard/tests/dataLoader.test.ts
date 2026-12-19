@@ -7,14 +7,21 @@ import { fileURLToPath } from "node:url";
 import {
   buildAuthSessionFromAccessToken,
   buildCognitoAuthorizeUrl,
+  buildCognitoLogoutUrl,
   decodeAccessTokenClaims,
+  refreshCognitoAccessToken,
   resolveCognitoUrls,
 } from "../src/services/cognitoAuth.ts";
 import {
   MIN_POLL_INTERVAL_MS,
   OperatorApiError,
+  SIMULATION_POLL_INTERVAL_MS,
+  fetchLatestSimulation,
   fetchLiveOperatorSnapshot,
+  fetchSimulationById,
   parseImportedText,
+  startSimulation,
+  stopSimulation,
   submitOperatorDecision,
   toggleWorkloadPause,
 } from "../src/services/dataLoader.ts";
@@ -29,6 +36,14 @@ import {
   labelActionType,
   labelIncidentType,
 } from "../src/utils/formatters.ts";
+import {
+  formatSimulationError,
+  getEffectiveLimits,
+  isSimulationActive,
+  isSimulationBlockingStart,
+  isSimulationStoppable,
+  validateStartSimulationInput,
+} from "../src/utils/simulation.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.resolve(__dirname, "../src/fixtures");
@@ -136,7 +151,7 @@ test("parseImportedText handles telemetry capture JSON and rejects invalid files
   assert.throws(() => parseImportedText('{"foo": 1}', "unknown.json"), /No valid Frostwatch/);
 });
 
-test("cognito auth validates access tokens, rejects ID tokens, tracks group roles, and builds S256 PKCE URLs", async () => {
+test("cognito auth validates access tokens, rejects ID tokens, tracks group roles, builds PKCE & logout URLs, and refreshes tokens", async () => {
   const nowSec = Math.floor(Date.now() / 1000);
   const readerJwt = makeJwt({
     sub: "11111111-1111-4111-8111-111111111111",
@@ -201,7 +216,42 @@ test("cognito auth validates access tokens, rejects ID tokens, tracks group role
   assert.equal(parsedUrl.searchParams.get("code_challenge_method"), "S256");
   assert.equal(parsedUrl.searchParams.get("scope"), "openid aws.cognito.signin.user.admin");
   assert.equal(parsedUrl.searchParams.get("state"), "state-xyz");
+
+  const logoutUrl = new URL(
+    buildCognitoLogoutUrl({
+      loginUrl: resolved.loginUrl,
+      tokenUrl: resolved.tokenUrl,
+      clientId: "client-123",
+      logoutUri: "http://localhost:5174/",
+    })
+  );
+  assert.equal(
+    logoutUrl.origin + logoutUrl.pathname,
+    "https://frostwatch-demo.auth.ap-southeast-2.amazoncognito.com/logout"
+  );
+  assert.equal(logoutUrl.searchParams.get("client_id"), "client-123");
+  assert.equal(logoutUrl.searchParams.get("logout_uri"), "http://localhost:5174/");
+
+  let capturedRefreshBody = "";
+  const refreshed = await refreshCognitoAccessToken({
+    tokenUrl: resolved.tokenUrl,
+    clientId: "client-123",
+    refreshToken: "old-refresh-token",
+    fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedRefreshBody = String(init?.body ?? "");
+      return new Response(JSON.stringify({ access_token: operatorJwt }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch,
+  });
+  assert.equal(refreshed.role, "operator");
+  assert.equal(refreshed.refreshToken, "old-refresh-token");
+  assert.match(capturedRefreshBody, /grant_type=refresh_token/);
+  assert.match(capturedRefreshBody, /refresh_token=old-refresh-token/);
+
   assert.ok(MIN_POLL_INTERVAL_MS >= 30000);
+  assert.ok(SIMULATION_POLL_INTERVAL_MS >= 15000 && SIMULATION_POLL_INTERVAL_MS <= 30000);
 });
 
 test("operator API client forwards access token, parses live_apply_enabled, preserves null telemetry, and never fakes responses", async () => {
@@ -274,6 +324,7 @@ test("operator API client forwards access token, parses live_apply_enabled, pres
       bearerToken: accessToken,
     });
     assert.equal(snap.liveApplyEnabled, false);
+    assert.equal(snap.simulationFaultEnabled, null);
     assert.equal(snap.paused, false);
     assert.equal(snap.telemetry, null);
     assert.equal(snap.evaluations.length, 0);
@@ -290,6 +341,195 @@ test("operator API client forwards access token, parses live_apply_enabled, pres
         }),
       (err: unknown) => err instanceof OperatorApiError && err.status === 409 && err.isConflict
     );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("simulation validation enforces SIMULATOR_API limits, offline-only scenarios, and status transitions", () => {
+  const workload = { max_live_requests: 80, max_live_rps: 3 };
+  assert.deepEqual(getEffectiveLimits("normal", workload), { maxRequests: 60, maxRps: 2 });
+  assert.deepEqual(getEffectiveLimits("flash", workload), { maxRequests: 80, maxRps: 3 });
+  assert.deepEqual(getEffectiveLimits("slow", workload), { maxRequests: 40, maxRps: 2 });
+
+  const validNormal = validateStartSimulationInput(
+    { scenario: "normal", mode: "live", requests: 12, rps: 2 },
+    workload
+  );
+  assert.equal(validNormal.valid, true);
+
+  for (const offlineOnly of ["flood", "scrape", "mixed"] as const) {
+    const liveRes = validateStartSimulationInput(
+      { scenario: offlineOnly, mode: "live", requests: 12, rps: 2 },
+      workload
+    );
+    assert.equal(liveRes.valid, false);
+    assert.match(liveRes.reason, /offline-only/i);
+
+    const offlineRes = validateStartSimulationInput(
+      { scenario: offlineOnly, mode: "offline", requests: 24, rps: 3 },
+      workload
+    );
+    assert.equal(offlineRes.valid, true);
+  }
+
+  assert.equal(
+    validateStartSimulationInput(
+      { scenario: "normal", mode: "live", requests: 12.5, rps: 2 },
+      workload
+    ).valid,
+    false
+  );
+  assert.equal(
+    validateStartSimulationInput(
+      { scenario: "normal", mode: "live", requests: 61, rps: 2 },
+      workload
+    ).valid,
+    false
+  );
+
+  const mkRun = (status: string) => ({
+    simulation_id: "sim-1",
+    scenario: "slow",
+    mode: "live",
+    requests: 12,
+    rps: 2,
+    status,
+    created_at: "2026-12-19T00:00:00Z",
+    updated_at: "2026-12-19T00:00:05Z",
+    requested_by: "22222222-2222-4222-8222-222222222222",
+    completed_requests: 6,
+    statuses: { "200": 6 },
+    fault_restored: false,
+    error: null,
+  });
+
+  assert.equal(isSimulationActive(mkRun("QUEUED")), true);
+  assert.equal(isSimulationActive(mkRun("RUNNING")), true);
+  assert.equal(isSimulationActive(mkRun("STOPPING")), true);
+  assert.equal(isSimulationActive(mkRun("NEEDS_REVIEW")), false);
+  assert.equal(isSimulationBlockingStart(mkRun("NEEDS_REVIEW")), true);
+  assert.equal(isSimulationBlockingStart(mkRun("COMPLETED")), false);
+  assert.equal(isSimulationStoppable(mkRun("RUNNING")), true);
+  assert.equal(isSimulationStoppable(mkRun("STOPPING")), false);
+  assert.match(formatSimulationError("fault_restoration_failed"), /0 ms/);
+});
+
+test("simulation API client enforces access token, exact 4-field start body, empty stop body, and error codes", async () => {
+  await assert.rejects(
+    () =>
+      fetchLatestSimulation({
+        baseUrl: "https://api.example.invalid/operator",
+        workloadId: "frosty-finds",
+        bearerToken: "",
+      }),
+    /access token is required/i
+  );
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const accessToken = makeJwt({
+    sub: "22222222-2222-4222-8222-222222222222",
+    token_use: "access",
+    "cognito:groups": ["operators"],
+    exp: nowSec + 900,
+  });
+
+  const sampleRun = {
+    simulation_id: "sim-abc",
+    scenario: "normal",
+    mode: "live",
+    requests: 12,
+    rps: 2,
+    status: "QUEUED",
+    created_at: "2026-12-19T00:00:00Z",
+    updated_at: "2026-12-19T00:00:00Z",
+    requested_by: "22222222-2222-4222-8222-222222222222",
+    completed_requests: 0,
+    statuses: {},
+    fault_restored: null,
+    error: null,
+  };
+
+  const origFetch = globalThis.fetch;
+  const calls: Array<{ url: string; method: string; body: string | null; auth: string | undefined }> = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      url,
+      method,
+      body: init?.body ? String(init.body) : null,
+      auth: headers.Authorization,
+    });
+
+    if (method === "GET" && url.endsWith("/simulations")) {
+      return new Response(JSON.stringify({ simulation: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (method === "POST" && url.endsWith("/simulations")) {
+      return new Response(JSON.stringify({ simulation: sampleRun }), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (method === "GET" && url.endsWith("/simulations/sim-abc")) {
+      return new Response(JSON.stringify({ simulation: { ...sampleRun, status: "RUNNING", completed_requests: 4 } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (method === "POST" && url.endsWith("/simulations/sim-abc/stop")) {
+      return new Response(JSON.stringify({ simulation: { ...sampleRun, status: "STOPPING" } }), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ error: "fault_disabled", message: "fault disabled" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const initial = await fetchLatestSimulation({
+      baseUrl: "https://api.example.invalid/operator/",
+      workloadId: "frosty-finds",
+      bearerToken: accessToken,
+    });
+    assert.equal(initial, null);
+
+    const started = await startSimulation({
+      baseUrl: "https://api.example.invalid/operator/",
+      workloadId: "frosty-finds",
+      request: { scenario: "normal", mode: "live", requests: 12, rps: 2 },
+      bearerToken: accessToken,
+    });
+    assert.equal(started.simulation_id, "sim-abc");
+    assert.deepEqual(
+      JSON.parse(calls[1].body ?? "{}"),
+      { scenario: "normal", mode: "live", requests: 12, rps: 2 }
+    );
+    assert.equal(calls[1].auth, `Bearer ${accessToken}`);
+
+    const polled = await fetchSimulationById({
+      baseUrl: "https://api.example.invalid/operator/",
+      workloadId: "frosty-finds",
+      simulationId: "sim-abc",
+      bearerToken: accessToken,
+    });
+    assert.equal(polled?.status, "RUNNING");
+
+    const stopped = await stopSimulation({
+      baseUrl: "https://api.example.invalid/operator/",
+      workloadId: "frosty-finds",
+      simulationId: "sim-abc",
+      bearerToken: accessToken,
+    });
+    assert.equal(stopped.status, "STOPPING");
+    assert.equal(calls[3].body, "{}");
   } finally {
     globalThis.fetch = origFetch;
   }

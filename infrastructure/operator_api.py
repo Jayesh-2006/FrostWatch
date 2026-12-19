@@ -12,6 +12,7 @@ from frostwatch.response import Response
 from frostwatch.workload import Workload
 from infrastructure.mitigation_targets import AWS_CALLS
 from infrastructure.operator_journal import Conflict, DynamoJournal
+from infrastructure import simulation_api
 
 
 def respond(status, payload, origin=None):
@@ -48,7 +49,8 @@ def authorized_groups(claims, client_id, issuer):
     return set(groups)
 
 
-def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_apply):
+def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_apply,
+           simulations=None, fault_enabled=False):
     headers = {name.lower(): value for name, value in (event.get("headers") or {}).items()}
     origin = allowed_origin if headers.get("origin") == allowed_origin else None
     method = event.get("httpMethod")
@@ -66,11 +68,24 @@ def handle(event, workload, journal, *, allowed_origin, client_id, issuer, live_
     if not groups.intersection({"readers", "operators"}) or (method != "GET" and "operators" not in groups):
         return error(403, "operator_access_denied", origin)
 
+    if simulations is not None and event.get("resource") in {
+        "/workloads/{workloadId}/simulations", "/workloads/{workloadId}/simulations/{simulationId}",
+        "/workloads/{workloadId}/simulations/{simulationId}/stop",
+    }:
+        try:
+            status, payload = simulation_api.request(event, workload, journal, simulations, claims["sub"],
+                                                     live_apply, fault_enabled)
+            return respond(status, payload, origin)
+        except simulation_api.SimulationError as exc:
+            return error(exc.status, exc.code, origin)
+        except (BotoCoreError, ClientError):
+            return error(503, "simulation_unavailable", origin)
+
     return operator_request(event, workload, journal, actor=claims["sub"],
-                            live_apply=live_apply, origin=origin)
+                            live_apply=live_apply, origin=origin, fault_enabled=fault_enabled)
 
 
-def operator_request(event, workload, journal, *, actor, live_apply, origin=None):
+def operator_request(event, workload, journal, *, actor, live_apply, origin=None, fault_enabled=False):
     """Handle a request after the transport has authenticated and authorized its operator."""
     method = event.get("httpMethod")
     resource = event.get("resource")
@@ -82,7 +97,8 @@ def operator_request(event, workload, journal, *, actor, live_apply, origin=None
                 return error(404, "unknown_workload", origin)
         if method == "GET":
             if resource == "/health":
-                result = {"ok": True, "paused": journal.paused(), "live_apply_enabled": live_apply}
+                result = {"ok": True, "paused": journal.paused(), "live_apply_enabled": live_apply,
+                          "simulation_fault_enabled": fault_enabled and not live_apply}
             elif resource == "/workloads/{workloadId}/metrics":
                 capture = journal.read("telemetry")
                 result = {"telemetry": json.loads(capture["document"]) if capture else None,
@@ -137,4 +153,7 @@ def handler(event, context):
                             workload.workload_id)
     return handle(event, workload, journal, allowed_origin=os.environ["OPERATOR_ORIGIN"],
                   client_id=os.environ["OPERATOR_CLIENT_ID"], issuer=os.environ["OPERATOR_ISSUER"],
-                  live_apply=os.environ["LIVE_APPLY"] == "true")
+                  live_apply=os.environ["LIVE_APPLY"] == "true",
+                  simulations=simulation_api.Runs(boto3.resource("dynamodb", config=AWS_CALLS).Table(
+                      os.environ["JOURNAL_TABLE"]), workload),
+                  fault_enabled=os.environ.get("SIMULATION_FAULT_ENABLED") == "true")

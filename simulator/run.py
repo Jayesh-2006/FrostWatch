@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 import random
 import re
-from time import monotonic
+from threading import Lock
+from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
@@ -25,9 +26,13 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request_health_or_catalog(url: str, request_id: str, client: str) -> dict:
-    request = Request(url, headers={"X-Demo-Client-ID": client,
-                                    "User-Agent": "Frostwatch-Smoke/1.0", "Accept": "application/json"})
+def request_health_or_catalog(url: str, request_id: str, client: str, *, failed_login=False) -> dict:
+    headers = {"X-Demo-Client-ID": client, "User-Agent": "Frostwatch-Smoke/1.0", "Accept": "application/json"}
+    data = None
+    if failed_login:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps({"username": "fw-invalid-" + request_id, "password": "invalid-demo-password"}).encode()
+    request = Request(url, headers=headers, data=data)
     started = monotonic()
     try:
         with build_opener(NoRedirect()).open(request, timeout=9) as response:
@@ -43,33 +48,74 @@ def request_health_or_catalog(url: str, request_id: str, client: str) -> dict:
             "elapsed_ms": round((monotonic() - started) * 1000, 1)}
 
 
-async def live_requests(args, workload: Workload, outputs: dict) -> list[dict]:
+async def live_requests(args, workload: Workload, outputs: dict, *, stopped=lambda: False,
+                        on_result=lambda _result: None) -> list[dict]:
     count, rate = args.requests, args.rps
     rng = random.Random(args.seed)
     run_id = uuid4().hex[:10]
     pool = asyncio.Semaphore(4)
+    pace = Lock()
+    next_send = monotonic()
     base = outputs["BaseUrl"].rstrip("/")
     catalog = outputs["AppMode"] == "demo"
-    paths = {group: workload.routes[group] for group in ("health", "catalog")}
+    paths = {group: workload.routes[group] for group in ("health", "catalog", "login")}
+    if args.profile_name in {"flood", "scrape", "mixed"} and not catalog:
+        raise ValueError("Abuse scenarios require the registered demo application.")
     if any(not re.fullmatch(r"/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", path) for path in paths.values()):
         raise ValueError("Live route paths must be simple relative REST routes.")
     if args.profile_name == "slow":
         await asyncio.sleep(1.1)
 
-    async def send(group, request_id, client):
+    def paced_request(group, request_id, client):
+        nonlocal next_send
+        with pace:
+            while next_send > monotonic():
+                sleep(max(0.001, next_send - monotonic()))
+            next_send = monotonic() + 1 / rate
+        if stopped():
+            return None
+        if group == "login":
+            return request_health_or_catalog(base + paths[group], request_id, client, failed_login=True)
+        return request_health_or_catalog(base + paths[group], request_id, client)
+
+    async def send(group, request_id, client, profile):
         async with pool:
-            result = await asyncio.to_thread(request_health_or_catalog, base + paths[group], request_id, client)
-        return {**result, "route_group": group}
+            if stopped():
+                return None
+            result = await asyncio.to_thread(paced_request, group, request_id, client)
+            if result is None:
+                return None
+            result = {**result, "route_group": group, "profile": profile}
+            on_result(result)
+            return result
 
     tasks = []
     for index in range(count):
-        group = "catalog" if catalog and (args.profile_name == "slow" or rng.random() < 0.8) else "health"
-        client_count = 16 if args.profile_name == "flash" else 4
-        client = f"fw-{run_id}-{rng.randrange(client_count)}"
-        tasks.append(asyncio.create_task(send(group, str(uuid4()), client)))
+        if stopped():
+            break
+        profile = args.profile_name
+        if profile == "mixed":
+            profile = ("flood", "scrape", "flood", "scrape", "normal")[index % 5]
+        if profile == "flood":
+            group, client = "login", f"fw-{run_id}-0"
+        elif profile == "scrape":
+            group, client = "catalog", f"fw-{run_id}-0"
+        else:
+            group = "catalog" if catalog and (profile == "slow" or rng.random() < 0.8) else "health"
+            client_count = 32 if profile == "flash" else 16
+            client = f"fw-{run_id}-{1 + index % client_count}"
+        tasks.append(asyncio.create_task(send(group, str(uuid4()), client, profile)))
         if index + 1 < count:
             await asyncio.sleep(1 / rate)
-    return await asyncio.gather(*tasks)
+    return [result for result in await asyncio.gather(*tasks) if result is not None]
+
+
+def expected_live_status(row):
+    if row["route_group"] == "login":
+        return row["status"] in {401, 403, 429}
+    if row["profile"] == "scrape" and row["route_group"] == "catalog":
+        return row["status"] in {200, 403, 429}
+    return row["status"] == 200
 
 
 @contextmanager

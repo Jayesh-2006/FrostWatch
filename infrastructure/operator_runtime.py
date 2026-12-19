@@ -123,7 +123,9 @@ class Runtime:
         if assessment.decision != "anomaly":
             return assessment.decision
         reasoner = None
-        if self.model_available(now):
+        # A traffic drop alone cannot authorize a catalogue action. Keep the
+        # observation, but reserve the daily model budget for actionable signals.
+        if self.model_available(now) and assessment.signals != ["request_drop"]:
             from frostwatch.bedrock_analyst import AdaptiveBedrockAnalyst, BedrockAnalyst
             strategy = os.environ.get("ANALYST_STRATEGY", "adaptive")
             analyst = {"adaptive": AdaptiveBedrockAnalyst, "fixed": BedrockAnalyst}[strategy]

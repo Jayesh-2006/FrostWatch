@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
-SOURCES = ("frostwatch", "infrastructure", "config")
+SOURCES = ("frostwatch", "infrastructure", "config", "simulator")
 REQUIREMENTS = ("cedarpy==4.12.2", "strands-agents==1.70.0", "boto3==1.42.50")
 
 

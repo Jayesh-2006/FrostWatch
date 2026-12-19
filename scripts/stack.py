@@ -45,7 +45,13 @@ def deploy(session, args):
               "EnableStorefront": args.host_storefront, "OperatorArtifactKey": operator_key,
               "OperatorOrigin": args.operator_origin, "OperatorCallbackUrl": args.operator_callback,
               "EnableLiveApply": args.live_apply, "EnableScheduledBedrock": args.scheduled_bedrock,
+              "EnableSimulationFault": args.simulation_fault,
+              "EnableOperatorHosting": args.host_operator,
               "AnalystStrategy": args.analyst_strategy}
+    previous_values = {item["ParameterKey"]: item["ParameterValue"] for item in existing.get("Parameters", [])} if existing else {}
+    if all((values.get(flag) or previous_values.get(flag, "false")) == "true"
+           for flag in ("EnableLiveApply", "EnableSimulationFault")):
+        raise ValueError("Disable live apply before enabling browser-managed dependency fault simulation.")
     parameters = []
     previous = {item["ParameterKey"] for item in existing.get("Parameters", [])} if existing else set()
     for name, value in values.items():
@@ -93,7 +99,8 @@ def execute_plan(client, change, existing):
     if existing and existing["StackId"] != plan["StackId"]:
         raise ValueError("Change set belongs to a different stack.")
     protected = {"AWS::DynamoDB::Table", "AWS::Amplify::App", "AWS::Amplify::Branch",
-                 "AWS::WAFv2::WebACL", "AWS::ApiGateway::RestApi"}
+                 "AWS::WAFv2::WebACL", "AWS::ApiGateway::RestApi", "AWS::Cognito::UserPool",
+                 "AWS::Cognito::UserPoolClient", "AWS::Cognito::UserPoolDomain"}
     if any(row["ResourceType"] in protected and (
             row["Action"] == "Remove" or row.get("Replacement") in {"True", "Conditional"})
            for row in change_set_resources(client, change)):
@@ -164,6 +171,8 @@ def main():
     deploy_cmd.add_argument("--operator-origin")
     deploy_cmd.add_argument("--operator-callback")
     deploy_cmd.add_argument("--live-apply", choices=["true", "false"])
+    deploy_cmd.add_argument("--simulation-fault", choices=["true", "false"])
+    deploy_cmd.add_argument("--host-operator", choices=["true", "false"])
     deploy_cmd.add_argument("--scheduled-bedrock", choices=["true", "false"])
     deploy_cmd.add_argument("--analyst-strategy", choices=["adaptive", "fixed"])
     execute_cmd = commands.add_parser("execute-plan")

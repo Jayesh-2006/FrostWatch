@@ -31,16 +31,19 @@ dashboard/
       evaluationComparison.json  # Saved baseline analyst evaluation (.local/intelligence-evidence-comparison.jsonl)
       savedFixtures.ts
     services/
-      dataLoader.ts              # JSON/JSONL capture importer & authenticated Operator API client
+      cognitoAuth.ts             # Cognito Hosted UI PKCE (S256), token validation, refresh & logout
+      dataLoader.ts              # JSON/JSONL capture importer, Operator API & Simulator API client
     utils/
       formatters.ts
+      simulation.ts              # Scenario limits, input validation & status formatting
     components/
       TopBar.tsx
       WorkloadOverview.tsx
+      TrafficSimulatorPanel.tsx  # Shared bounded traffic simulation GUI (live vs offline)
       TelemetryCharts.tsx
       IncidentList.tsx
       IncidentDetail.tsx
-      LiveApiModal.tsx
+      LiveApiModal.tsx           # Cognito Hosted UI PKCE + access token auth modal
   tests/
     dataLoader.test.ts
 ```
@@ -91,19 +94,29 @@ Every header badge and panel separates saved/mocked datasets from Live Operator 
 
 ---
 
-## 4. Local live operator
+## 4. Hosted Cognito Auth & Shared Traffic Simulator
 
-Build the dashboard and start the local operator from the repository root:
+Copy `.env.example` to `.env.local` (never commit secrets — only non-secret public browser endpoints):
 
-```powershell
-npm --prefix dashboard ci
-npm --prefix dashboard run build
-python -m scripts.operator_local
-```
+- `VITE_OPERATOR_API_BASE_URL` (`OperatorApiUrl` stack output)
+- `VITE_WORKLOAD_ID` (`frosty-finds`)
+- `VITE_COGNITO_LOGIN_URL` / `VITE_COGNITO_TOKEN_URL`
+- `VITE_COGNITO_CLIENT_ID` (public app client, no secret)
+- `VITE_COGNITO_REDIRECT_URI` (exact registered callback / logout URI)
 
-Open `http://localhost:5174/` and select **Connect Live**. The backend uses the existing authenticated AWS profile for reads, exact proposal decisions and pause. No user registration or sign-in is required. The backend serves the dashboard and `/operator` API together on loopback, checks the local browser origin for mutation requests, and records the AWS caller in the existing decision journal. Approve and reject use the same Response/Cedar lifecycle as the deployed API. The public API remains protected by its existing authorization configuration.
+Tokens remain strictly in browser memory (only ephemeral PKCE verifier/state uses `sessionStorage` transiently during the OAuth redirect). `readers` monitor shared workload state, incidents, and simulation status; `operators` can also start/stop simulations, approve/reject exact proposal digests, and toggle the workload kill switch. Access tokens refresh silently in memory via `refresh_token` when issued by Cognito PKCE; **Switch Account (Hosted Logout)** clears the Cognito Hosted UI cookie for shared browsers.
 
+The **Traffic Simulation Console** is served on its own dedicated **`/simulator`** route on the same Amplify host (`/` remains focused on monitoring, incidents, approvals, mitigation, and offline replay). Open the simulator through its direct URL; the operator dashboard has no simulator navigation or controls. `vite.config.ts` copies `dist/index.html` to `dist/simulator/index.html` so direct `/simulator` loads work on static Amplify Hosting without custom rewrite rules. Signing in from `/simulator` uses the registered root Cognito callback `/` and restores `/simulator` via transient PKCE state. The simulator's return-to-dashboard button preserves the in-memory session.
+
+It integrates with `docs/SIMULATOR_API.md`:
+
+- `GET /workloads/{workloadId}/simulations`
+- `POST /workloads/{workloadId}/simulations` (`{ scenario, mode, requests, rps }`)
+- `GET /workloads/{workloadId}/simulations/{simulationId}`
+- `POST /workloads/{workloadId}/simulations/{simulationId}/stop` (`{}`)
+
+All six scenarios support Live and Offline modes. `slow` (fixed 350 ms catalog delay) is gated in Live mode behind `EnableSimulationFault=true`, `live_apply_enabled=false`, and explicit owner clearance confirmation. Live `flood`, `scrape`, and `mixed` generate bounded failed logins and repeated catalog reads. Independent genuine shopper traffic is required for WAF collateral evidence. The backend retains only the current/latest simulation per workload; any multi-run list shown in the panel is strictly session-local to the current tab.
 
 ## 5. Deployment
 
-The local dashboard is served by `python -m scripts.operator_local`. The hosted storefront is a separate application. See the [operator runbook](../docs/OPERATOR_RUNBOOK.md) for the controlled live demonstration.
+The dashboard is a Vite static build (`npm ci`, `npm run build`, output in `dashboard/dist/`). Infrastructure, Cognito provisioning, API Gateway CORS/routes, and Amplify hosting are owned separately by Codex.

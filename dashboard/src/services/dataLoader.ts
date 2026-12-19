@@ -1,6 +1,8 @@
 import type {
   IncidentRecord,
   SandboxResult,
+  SimulationRun,
+  StartSimulationRequest,
   TelemetryCapture,
   WatcherDecision,
   WatcherEvaluationEntry,
@@ -9,6 +11,7 @@ import type {
 import { decodeAccessTokenClaims } from "./cognitoAuth.ts";
 
 export const MIN_POLL_INTERVAL_MS = 30000;
+export const SIMULATION_POLL_INTERVAL_MS = 15000;
 
 export class OperatorApiError extends Error {
   readonly status: number;
@@ -183,6 +186,7 @@ export interface LiveApiSnapshot {
   healthOk: boolean;
   paused: boolean | null;
   liveApplyEnabled: boolean | null;
+  simulationFaultEnabled: boolean | null;
   telemetry: TelemetryCapture | null;
   evaluations: WatcherEvaluationEntry[];
   workload: WorkloadConfig | null;
@@ -262,6 +266,7 @@ export async function fetchLiveOperatorSnapshot(params: {
     ok?: boolean;
     paused?: boolean;
     live_apply_enabled?: boolean;
+    simulation_fault_enabled?: boolean;
   }>("/health");
 
   const metrics = await getJson<
@@ -297,10 +302,16 @@ export async function fetchLiveOperatorSnapshot(params: {
   const liveApplyVal =
     typeof health.live_apply_enabled === "boolean" ? health.live_apply_enabled : null;
 
+  const simulationFaultVal =
+    typeof health.simulation_fault_enabled === "boolean"
+      ? health.simulation_fault_enabled
+      : null;
+
   return {
     healthOk: Boolean(health.ok ?? true),
     paused: pausedVal,
     liveApplyEnabled: liveApplyVal,
+    simulationFaultEnabled: simulationFaultVal,
     telemetry,
     workload,
     evaluations: rawIncidents.map((inc) => ({
@@ -386,4 +397,140 @@ export async function toggleWorkloadPause(params: {
   }
   const data = (await res.json()) as { paused?: boolean };
   return { paused: typeof data.paused === "boolean" ? data.paused : params.paused };
+}
+
+function buildStrictTokenHeaders(bearerToken: string, jsonBody = false): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    Authorization: `Bearer ${assertValidAccessToken(bearerToken)}`,
+  };
+  if (jsonBody) {
+    headers["Content-Type"] = "application/json";
+  }
+  return headers;
+}
+
+function parseSimulationEnvelope(payload: unknown): SimulationRun | null {
+  if (!payload || typeof payload !== "object") return null;
+  const raw = (payload as { simulation?: unknown }).simulation;
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== "object") return null;
+  const sim = raw as SimulationRun;
+  if (typeof sim.simulation_id !== "string" || typeof sim.status !== "string") {
+    return null;
+  }
+  return sim;
+}
+
+/**
+ * Read current/latest simulation run via GET /workloads/{id}/simulations.
+ */
+export async function fetchLatestSimulation(params: {
+  baseUrl: string;
+  workloadId: string;
+  bearerToken: string;
+}): Promise<SimulationRun | null> {
+  const base = params.baseUrl.replace(/\/+$/, "");
+  if (!base) {
+    throw new Error("Operator API base URL is required.");
+  }
+  const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations`;
+  const res = await fetch(`${base}${path}`, {
+    headers: buildStrictTokenHeaders(params.bearerToken),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  const data = (await res.json()) as unknown;
+  return parseSimulationEnvelope(data);
+}
+
+/**
+ * Read a specific simulation run via GET /workloads/{id}/simulations/{simulationId}.
+ */
+export async function fetchSimulationById(params: {
+  baseUrl: string;
+  workloadId: string;
+  simulationId: string;
+  bearerToken: string;
+}): Promise<SimulationRun | null> {
+  const base = params.baseUrl.replace(/\/+$/, "");
+  if (!base) {
+    throw new Error("Operator API base URL is required.");
+  }
+  const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations/${encodeURIComponent(params.simulationId)}`;
+  const res = await fetch(`${base}${path}`, {
+    headers: buildStrictTokenHeaders(params.bearerToken),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  const data = (await res.json()) as unknown;
+  return parseSimulationEnvelope(data);
+}
+
+/**
+ * Start a bounded workload simulation via POST /workloads/{id}/simulations.
+ * Sends strictly { scenario, mode, requests, rps } per docs/SIMULATOR_API.md.
+ */
+export async function startSimulation(params: {
+  baseUrl: string;
+  workloadId: string;
+  request: StartSimulationRequest;
+  bearerToken: string;
+}): Promise<SimulationRun> {
+  const base = params.baseUrl.replace(/\/+$/, "");
+  if (!base) {
+    throw new Error("Operator API base URL is required.");
+  }
+  const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations`;
+  const body: StartSimulationRequest = {
+    scenario: params.request.scenario,
+    mode: params.request.mode,
+    requests: params.request.requests,
+    rps: params.request.rps,
+  };
+  const res = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: buildStrictTokenHeaders(params.bearerToken, true),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  const sim = parseSimulationEnvelope(await res.json());
+  if (!sim) {
+    throw new OperatorApiError("Simulator API returned an unexpected response shape.", res.status, "invalid_response");
+  }
+  return sim;
+}
+
+/**
+ * Request cancellation of a queued or running simulation via
+ * POST /workloads/{id}/simulations/{simulationId}/stop with an empty JSON object.
+ */
+export async function stopSimulation(params: {
+  baseUrl: string;
+  workloadId: string;
+  simulationId: string;
+  bearerToken: string;
+}): Promise<SimulationRun> {
+  const base = params.baseUrl.replace(/\/+$/, "");
+  if (!base) {
+    throw new Error("Operator API base URL is required.");
+  }
+  const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations/${encodeURIComponent(params.simulationId)}/stop`;
+  const res = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: buildStrictTokenHeaders(params.bearerToken, true),
+    body: "{}",
+  });
+  if (!res.ok) {
+    throw await readApiError(res, path);
+  }
+  const sim = parseSimulationEnvelope(await res.json());
+  if (!sim) {
+    throw new OperatorApiError("Simulator API returned an unexpected response shape.", res.status, "invalid_response");
+  }
+  return sim;
 }

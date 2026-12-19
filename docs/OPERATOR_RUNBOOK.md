@@ -1,5 +1,7 @@
 # Operator setup and controlled demonstration
 
+For the new hosted multi-user operator workflow, see [browser dashboard deployment](BROWSER_DEPLOYMENT.md) and the [simulator API contract](SIMULATOR_API.md). The existing loopback workflow below remains available for the frozen deployment while CloudFormation reconciliation is blocked.
+
 ## Connect the dashboard
 
 Use the existing AWS profile `winterhack` in Sydney. The local dashboard and operator API are served together on loopback and use the profile's authenticated AWS session. No Cognito user needs to be created or signed in for the demo. From the repository root, build and start the dashboard:

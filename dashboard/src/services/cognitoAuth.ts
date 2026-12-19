@@ -19,6 +19,14 @@ export interface DecodedAccessClaims {
   issuer: string | null;
 }
 
+export type AppRoute = "/" | "/simulator";
+
+export function normalizeAppRoute(rawPath: string | null | undefined): AppRoute {
+  if (!rawPath) return "/";
+  const clean = rawPath.split("?")[0].split("#")[0].replace(/\/+$/, "") || "/";
+  return clean === "/simulator" ? "/simulator" : "/";
+}
+
 export interface PendingPkceState {
   verifier: string;
   state: string;
@@ -26,6 +34,7 @@ export interface PendingPkceState {
   workloadId: string;
   pollIntervalMs: number;
   cognito: CognitoAuthConfig;
+  returnPath?: AppRoute;
   createdAtMs: number;
 }
 
@@ -227,6 +236,7 @@ export async function beginCognitoPkceRedirect(params: {
   workloadId: string;
   pollIntervalMs: number;
   cognito: CognitoAuthConfig;
+  returnPath?: AppRoute;
 }): Promise<void> {
   const urls = resolveCognitoUrls(params.cognito.loginUrl, params.cognito.tokenUrl);
   const normalizedCognito: CognitoAuthConfig = {
@@ -257,6 +267,7 @@ export async function beginCognitoPkceRedirect(params: {
     workloadId: params.workloadId.trim() || "frosty-finds",
     pollIntervalMs: Math.max(30000, params.pollIntervalMs),
     cognito: normalizedCognito,
+    returnPath: normalizeAppRoute(params.returnPath),
     createdAtMs: Date.now(),
   };
   // Only ephemeral PKCE verifier/state is written transiently during the OAuth redirect;
@@ -276,6 +287,7 @@ export function clearPendingPkceState(): void {
 export interface CognitoCallbackOutcome {
   handled: boolean;
   session?: AuthSession;
+  returnPath?: AppRoute;
   pendingConfig?: {
     apiBaseUrl: string;
     workloadId: string;
@@ -372,6 +384,7 @@ export async function completeCognitoCallbackIfPresent(params: {
   return {
     handled: true,
     session,
+    returnPath: normalizeAppRoute(pending.returnPath),
     pendingConfig: {
       apiBaseUrl: pending.apiBaseUrl,
       workloadId: pending.workloadId,
@@ -379,6 +392,101 @@ export async function completeCognitoCallbackIfPresent(params: {
       cognito: pending.cognito,
     },
   };
+}
+
+/**
+ * Derive Cognito Hosted UI domain base (without /oauth2/authorize or /oauth2/token).
+ */
+export function resolveCognitoDomainBase(loginOrDomain: string, explicitTokenUrl?: string): string {
+  const rawLogin = loginOrDomain.trim().replace(/\/+$/, "");
+  if (rawLogin) {
+    return rawLogin
+      .replace(/\/oauth2\/authorize$/, "")
+      .replace(/\/oauth2\/token$/, "")
+      .replace(/\/logout$/, "");
+  }
+  const rawToken = explicitTokenUrl?.trim().replace(/\/+$/, "") ?? "";
+  return rawToken.replace(/\/oauth2\/token$/, "");
+}
+
+/**
+ * Build the Cognito Hosted UI logout URL matching OperatorLoginUrl's registered logout_urls.
+ */
+export function buildCognitoLogoutUrl(params: {
+  loginUrl: string;
+  tokenUrl?: string;
+  clientId: string;
+  logoutUri: string;
+}): string {
+  const base = resolveCognitoDomainBase(params.loginUrl, params.tokenUrl);
+  if (!base) {
+    throw new Error("Cognito Hosted UI domain is required for hosted sign-out.");
+  }
+  if (!params.clientId.trim()) {
+    throw new Error("Cognito App Client ID is required for hosted sign-out.");
+  }
+  if (!params.logoutUri.trim()) {
+    throw new Error("Cognito logout redirect URI is required for hosted sign-out.");
+  }
+  const url = new URL(`${base}/logout`);
+  url.searchParams.set("client_id", params.clientId.trim());
+  url.searchParams.set("logout_uri", params.logoutUri.trim());
+  return url.toString();
+}
+
+/**
+ * Refresh an in-memory Cognito session using the OAuth2 refresh_token grant.
+ * Keeps all tokens strictly in memory.
+ */
+export async function refreshCognitoAccessToken(params: {
+  tokenUrl: string;
+  clientId: string;
+  refreshToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<AuthSession> {
+  const tokenUrl = params.tokenUrl.trim();
+  const clientId = params.clientId.trim();
+  const refreshToken = params.refreshToken.trim();
+  if (!tokenUrl || !clientId || !refreshToken) {
+    throw new Error("Cognito token endpoint, client ID, and refresh token are required to refresh.");
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: clientId,
+    refresh_token: refreshToken,
+  });
+
+  const fetcher = params.fetchImpl ?? fetch;
+  const res = await fetcher(tokenUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+  });
+
+  const tokenPayload = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    refresh_token?: string;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!res.ok) {
+    throw new Error(
+      tokenPayload.error_description ||
+        tokenPayload.error ||
+        `Cognito token refresh failed with HTTP ${res.status}.`
+    );
+  }
+  if (!tokenPayload.access_token) {
+    throw new Error("Cognito token refresh response did not include an access_token.");
+  }
+
+  return buildAuthSessionFromAccessToken(
+    tokenPayload.access_token,
+    "pkce",
+    tokenPayload.refresh_token ?? refreshToken
+  );
 }
 
 /**

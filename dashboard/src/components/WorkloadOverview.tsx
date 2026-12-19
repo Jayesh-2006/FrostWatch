@@ -12,6 +12,7 @@ import {
   Snowflake,
 } from "lucide-react";
 import type {
+  AuthSession,
   DataProvenance,
   TelemetryCapture,
   WatcherEvaluationEntry,
@@ -30,6 +31,7 @@ interface WorkloadOverviewProps {
   telemetry: TelemetryCapture | null;
   evaluations: WatcherEvaluationEntry[];
   provenance: DataProvenance;
+  authSession: AuthSession | null;
   liveApplyEnabled: boolean | null;
   paused: boolean | null;
   sessionExpired: boolean;
@@ -40,6 +42,7 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
   telemetry,
   evaluations,
   provenance,
+  authSession,
   liveApplyEnabled,
   paused,
   sessionExpired,
@@ -107,7 +110,7 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
               </strong>
               {" · "}
               {liveApplyEnabled
-                ? "Human approval through the local AWS session submits asynchronous response execution."
+                ? "Approvals with an authorized Cognito operator token submit asynchronous response execution."
                 : "Safe read-only enforcement mode: backend rejects approvals with 409 live_apply_disabled."}
             </span>
           </div>
@@ -115,6 +118,17 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
             <span className="rounded border border-current/20 bg-white/80 px-2 py-0.5">
               paused={paused === null ? "—" : String(paused)}
             </span>
+            {authSession && (
+              <span className="rounded border border-current/20 bg-white/80 px-2 py-0.5">
+                group={authSession.groups.join(",") || "none"} (
+                {authSession.role === "operator"
+                  ? "operators"
+                  : authSession.role === "reader"
+                    ? "read-only"
+                    : "no access"}
+                )
+              </span>
+            )}
           </div>
         </div>
       )}

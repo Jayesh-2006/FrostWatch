@@ -39,7 +39,7 @@ export const SAVED_REFINEMENT_ENTRIES: WatcherEvaluationEntry[] = (
   requests: row.requests,
   decision: row.decision,
   provenance: "saved_fixture",
-  source_label: "Saved Sandbox Evaluation Fixture (.local/refinement-micro.jsonl)",
+  source_label: "Saved P1.8 Evaluation + Sandbox Fixture (.local/refinement-micro.jsonl)",
   incident: row.incident ?? null,
 }));
 
@@ -53,7 +53,7 @@ export const MOCK_LIFECYCLE_ENTRIES: WatcherEvaluationEntry[] = (
   decision: row.decision,
   provenance: "mock_lifecycle_replay",
   source_label:
-    "Isolated Response Lifecycle Replay (frostwatch.response.Response — NOT Live AWS)",
+    "Isolated P1.9–P1.11 Mock Target Replay (frostwatch.response.Response — NOT Live AWS)",
   incident: row.incident ?? null,
 }));
 
@@ -67,6 +67,6 @@ export const SAVED_EVALUATION_ENTRIES: WatcherEvaluationEntry[] = (
   requests: row.requests,
   decision: row.decision,
   provenance: "saved_fixture",
-  source_label: "Saved Baseline Evaluation Fixture (.local/intelligence-evidence-comparison.jsonl)",
+  source_label: "Saved P1.6/P1.7 Fixture (.local/intelligence-evidence-comparison.jsonl)",
   incident: row.incident ?? null,
 }));
