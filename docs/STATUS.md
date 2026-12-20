@@ -2,6 +2,13 @@
 
 Last live mitigation demonstration: 18 December 2026; live scenario support deployment and bounded traffic verification: 19 December 2026. `FrostwatchPhase1` is `UPDATE_COMPLETE` in Sydney (`ap-southeast-2`). The storefront remains at zero fault delay, degraded mode off, configuration version 9 and no active mitigation. Both `EnableLiveApply` and `EnableSimulationFault` remain `false` across the stack and deployed Lambda environment variables.
 
+## Watcher incident deduplication - local implementation, 20 December 2026
+
+- Replaced the fixed mechanism cooldown with workload-scoped episode matching. Each acquired 15-second observation retains existing baseline and evidence gates. Matching mechanism and aggregate behavioral characteristics update a separate latest observation; new mechanisms or material behavioral differences can reserve an independent investigation immediately. Configured healthy recovery or a gap beyond the recovery interval ends continuity. The heuristic cannot identify distinct attacks with indistinguishable aggregate evidence.
+- Retained the 60-second evidence settlement, deterministic IDs, four pending reservations, daily model-call cap and conditional state writes. Settled observations are compared before inference. The journal revision guard protects follow-up evidence from concurrent responder changes; original evidence, proposals, approval, active mitigation reservation and rollback remain unchanged. Recent journal entries and pending observations migrate from the previous cooldown state.
+- Decisions include `NORMAL`, `NEW_ANOMALY`, `EXISTING_INCIDENT_UPDATED`, `INVESTIGATION_PENDING` and `INVESTIGATION_CAPACITY`. Stale, duplicate and insufficient-evidence outcomes remain. Follow-up observations identify their provisional or settled status.
+- The local engine smoke checks passed for sustained flood deduplication, healthy recovery, independent scraping, duplicate windows, scheduled settlement, replay and Cedar policy checks. No live verification, deployment, commit or push was performed.
+
 ## Watcher baseline recovery — 20 December 2026
 
 - Updated the existing Sydney Watcher Lambda code only. The previous deployed archive was verified against its Lambda SHA-256 and the new archive differs only in `frostwatch/watcher.py` (clearing expired baseline state). The new deployed hash is `z+BNXsNHJvBMwthNaTxOUle2Ew4G0BNJ8Caot1RsL+0=` with `LastUpdateStatus=Successful`. The Lambda configuration matched before and after; the stack artifact still points to the previous package until reconciled in a later controlled deployment. Live apply and simulation fault gates were confirmed disabled.

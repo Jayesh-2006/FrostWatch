@@ -640,6 +640,12 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                   {formatUtcTime(inc.observation_window.end).slice(11, 20)}
                 </dd>
               </div>
+              {inc.latest_observation && inc.latest_observation.window.end !== inc.observation_window.end && (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Latest {inc.latest_observation.settled ? "settled" : "provisional"}:</dt>
+                  <dd className="text-slate-800">{formatUtcTime(inc.latest_observation.window.end)}</dd>
+                </div>
+              )}
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-500">Baseline:</dt>
                 <dd className="text-slate-800">

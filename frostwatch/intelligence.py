@@ -3,14 +3,13 @@ from collections.abc import Callable
 from datetime import datetime
 import json
 import sqlite3
-from uuid import NAMESPACE_URL, uuid5
 
 from frostwatch.analyst import AdaptiveReasoner, Reasoner, fallback, parse_adaptive_finding, parse_finding
 from frostwatch.investigation import InvestigationEvidence
 from frostwatch.mitigation import eligible_actions, propose, select_candidate
 from frostwatch.sandbox import CacheProbe, validate_proposals
 from frostwatch.telemetry import Evidence, Window
-from frostwatch.watcher import Assessment, assess_window
+from frostwatch.watcher import Assessment, assess_window, incident_id_for, latest_observation
 from frostwatch.workload import Workload
 
 
@@ -19,7 +18,7 @@ def build_incident(workload: Workload, evidence: Evidence, window: Window, asses
                    cache_probe: Callable[[], CacheProbe] | None = None) -> dict:
     blocks, signals, hypotheses = assessment.blocks, assessment.signals, assessment.hypotheses
     start, end = evidence.minutes[-1]["start"], evidence.minutes[-1]["end"]
-    incident_id = str(uuid5(NAMESPACE_URL, f"frostwatch/{workload.workload_id}/{end}"))
+    incident_id = incident_id_for(workload.workload_id, end)
     eligible = eligible_actions(workload, signals)
     usage: dict = {"model_calls": 0, "strategy": "rules"}
     finding = fallback(hypotheses, signals)
@@ -56,6 +55,7 @@ def build_incident(workload: Workload, evidence: Evidence, window: Window, asses
         "baseline_window": {"start": baseline[0]["start"], "end": baseline[-1]["end"]},
         "baseline_minutes": baseline,
         "state": "PLANNED" if selected else "OBSERVED",
+        "latest_observation": latest_observation(assessment, window, settled=True),
         "watcher_signals": signals, "initial_hypotheses": hypotheses,
         "anomaly_streak": assessment.state["anomaly_streak"],
         "signal_streaks": assessment.state["signal_streaks"],
@@ -89,8 +89,17 @@ def investigate(workload: Workload, evidence: Evidence, window: Window,
             return {"decision": assessment.decision}
         store.execute("INSERT OR REPLACE INTO watcher_state VALUES (?, ?)",
                       (workload.workload_id, json.dumps(assessment.state, allow_nan=False)))
-        if assessment.decision != "anomaly":
+        if assessment.decision == "EXISTING_INCIDENT_UPDATED":
+            row = store.execute("SELECT payload FROM incidents WHERE workload = ? AND window_end = ?",
+                                (scope[0], assessment.episode_end)).fetchone()
+            if row:
+                incident = json.loads(row[0])
+                incident["latest_observation"] = latest_observation(assessment, window, settled=True)
+                store.execute("UPDATE incidents SET payload = ? WHERE workload = ? AND window_end = ?",
+                              (json.dumps(incident, allow_nan=False), scope[0], assessment.episode_end))
+                return {"decision": assessment.decision, "incident": incident}
+        if assessment.decision != "NEW_ANOMALY":
             return {"decision": assessment.decision}
         incident = build_incident(workload, evidence, window, assessment, reasoner, cache_probe)
         store.execute("INSERT INTO incidents VALUES (?, ?, ?)", (*scope, json.dumps(incident, allow_nan=False)))
-        return {"decision": "anomaly", "incident": incident}
+        return {"decision": "NEW_ANOMALY", "incident": incident}

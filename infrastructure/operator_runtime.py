@@ -15,7 +15,8 @@ from frostwatch.policy import canonical
 from frostwatch.response import Response
 from frostwatch.telemetry import Window
 from frostwatch.verification import PROPAGATION
-from frostwatch.watcher import Assessment, assess_window, detect, evidence_blocks
+from frostwatch.watcher import (Assessment, assess_window, detect, evidence_blocks,
+                                incident_id_for, latest_observation, observation_profile, same_episode)
 from frostwatch.workload import Workload
 from infrastructure.live_telemetry import INGESTION_BUFFER_SECONDS
 from infrastructure.mitigation_targets import AWS_CALLS, CachedReads, RegionalRateLimit, _json_rule
@@ -25,7 +26,7 @@ from infrastructure.workload_probes import cache_probe, shopper_probes
 
 
 LOG = logging.getLogger(__name__)
-DAILY_MODEL_CALL_LIMIT = 12
+DAILY_MODEL_CALL_LIMIT = 100
 WATCH_INTERVAL_SECONDS = 15
 EVIDENCE_SETTLE_SECONDS = 60
 RESPONSE_TIME_MARGIN = 25
@@ -168,6 +169,29 @@ class Runtime:
         evidence = self.evidence.query(window, self.workload, replay_keys=True)
         self.refresh_historical_telemetry(end)
         previous_state = json.loads(previous["document"]) if previous else {}
+        # Migrate the previous cooldown deployment using only GetItem on
+        # deterministic incident keys (WatcherRole has no GSI Query right).
+        if "episodes" not in previous_state and previous_state.get("last_investigated"):
+            cutoff = (end - timedelta(minutes=self.workload.detection.recovery_minutes)).isoformat()
+            episodes = []
+            for first in sorted(set(previous_state["last_investigated"].values())):
+                if first < cutoff:
+                    continue
+                item = self.journal.read("incident#" + incident_id_for(self.workload.workload_id, first))
+                if not item:
+                    continue
+                incident = json.loads(item["document"])["incident"]
+                latest = incident.get("latest_observation", {})
+                last = latest.get("window", {}).get("end", first)
+                if last >= cutoff:
+                    profile = latest.get("profile") or observation_profile(
+                        incident["evidence"], incident["watcher_signals"], incident["initial_hypotheses"])
+                    episodes.append({"opened_end": first, "latest_end": last, "profile": profile})
+            for item in previous_state.get("pending_investigations", []):
+                if item["end"] >= cutoff:
+                    episodes.append({"opened_end": item["end"], "latest_end": item["end"],
+                                     "profile": {"mechanisms": sorted(item["hypotheses"] or item["signals"]), "shape": {}}})
+            previous_state["episodes"] = episodes[-8:]
         assessment = assess_window(self.workload, evidence, window, previous_state,
                                    cadence_seconds=WATCH_INTERVAL_SECONDS,
                                    freeze_baseline=bool(self.journal.active_incidents() or previous_state.get("pending_investigations")))
@@ -175,11 +199,31 @@ class Runtime:
             return assessment.decision
         cutoff = (now - timedelta(minutes=5)).isoformat()
         pending = [item for item in assessment.state.get("pending_investigations", []) if item["end"] > cutoff]
-        if assessment.decision == "anomaly" and len(pending) < 4:
-            pending = [*pending, {"end": end.isoformat(), "baseline": assessment.baseline,
-                                 "signals": assessment.signals, "hypotheses": assessment.hypotheses,
-                                 "anomaly_streak": assessment.state["anomaly_streak"],
-                                 "signal_streaks": assessment.state["signal_streaks"]}]
+        if assessment.decision == "EXISTING_INCIDENT_UPDATED":
+            episode_end = assessment.episode_end
+            if any(item["end"] == episode_end for item in pending):
+                assessment.decision = "INVESTIGATION_PENDING"
+            elif not self.journal.update_observation(incident_id_for(self.workload.workload_id, episode_end),
+                                                      latest_observation(assessment, window, settled=False)):
+                # A rejected settlement or interrupted worker never owns an
+                # episode indefinitely. Reserve a fresh observation instead.
+                assessment.state["episodes"] = [item for item in assessment.state["episodes"]
+                                                if item["opened_end"] != episode_end]
+                profile = observation_profile(assessment.blocks, assessment.signals, assessment.hypotheses)
+                assessment.state["episodes"].append({"opened_end": end.isoformat(),
+                                                     "latest_end": end.isoformat(), "profile": profile})
+                assessment.episode_end = end.isoformat()
+                assessment.decision = "NEW_ANOMALY"
+        if assessment.decision == "NEW_ANOMALY":
+            if len(pending) < 4:
+                pending = [*pending, {"end": end.isoformat(), "baseline": assessment.baseline,
+                                     "signals": assessment.signals, "hypotheses": assessment.hypotheses,
+                                     "anomaly_streak": assessment.state["anomaly_streak"],
+                                     "signal_streaks": assessment.state["signal_streaks"]}]
+            else:
+                assessment.state["episodes"] = [item for item in assessment.state["episodes"]
+                                                if item["opened_end"] != end.isoformat()]
+                assessment.decision = "INVESTIGATION_CAPACITY"
         due = next((item for item in pending if now >= datetime.fromisoformat(item["end"]) + timedelta(seconds=EVIDENCE_SETTLE_SECONDS)), None)
         # Reserve an exact investigation before inference to avoid duplicate calls.
         assessment.state["pending_investigations"] = [item for item in pending if item is not due]
@@ -208,13 +252,14 @@ class Runtime:
                       "app": len(app_rows), "blocked_waf": len(blocked),
                       "oldest_app_at": min((row.timestamp.isoformat() for row in app_rows), default=None),
                       "oldest_blocked_at": min((row.timestamp.isoformat() for row in blocked), default=None)}
+        watcher_fields = {
+            "window_end": end.isoformat(), "document": canonical(assessment.state),
+            "idle_observation_end": idle_end, "settled_direct_observation": direct,
+            "expires_at": int(now.timestamp()) + self.workload.aggregate_ttl_seconds,
+        }
         try:
-            self.journal.write([self.journal.put("watcher_state", {
-                "window_end": end.isoformat(), "document": canonical(assessment.state),
-                "idle_observation_end": idle_end,
-                "settled_direct_observation": direct,
-                "expires_at": int(now.timestamp()) + self.workload.aggregate_ttl_seconds,
-            }, "attribute_not_exists(window_end) OR window_end < :end", {":end": end.isoformat()})])
+            self.journal.write([self.journal.put("watcher_state", watcher_fields,
+                                                "attribute_not_exists(window_end) OR window_end < :end", {":end": end.isoformat()})])
         except Conflict:
             return "duplicate"
         if not due:
@@ -231,8 +276,36 @@ class Runtime:
         signals, hypotheses = detect(blocks, self.workload.detection)
         if not signals or not set(signals).intersection(due["signals"]):
             return "insufficient_evidence"
-        settled = Assessment("anomaly", {"anomaly_streak": due["anomaly_streak"], "signal_streaks": due["signal_streaks"]},
+        settled = Assessment("NEW_ANOMALY", {"anomaly_streak": due["anomaly_streak"], "signal_streaks": due["signal_streaks"]},
                              blocks, signals, hypotheses, due["baseline"])
+        # The deterministic observation ID protects retries from repeating model work.
+        if self.journal.read("incident#" + incident_id_for(self.workload.workload_id, due["end"])):
+            return assessment.decision
+        # Settlement can change a provisional profile. Compare it again with
+        # earlier journaled episodes before charging any model calls.
+        profile = observation_profile(blocks, signals, hypotheses)
+        episodes = assessment.state.get("episodes", [])
+        for episode in reversed(episodes):
+            if not episode["opened_end"] < due["end"] or episode["latest_end"] < (
+                    settled_end - timedelta(minutes=self.workload.detection.recovery_minutes)).isoformat():
+                continue
+            incident_id = incident_id_for(self.workload.workload_id, episode["opened_end"])
+            item = self.journal.read("incident#" + incident_id)
+            if not item:
+                continue
+            incident = json.loads(item["document"])["incident"]
+            prior_profile = observation_profile(incident["evidence"], incident["watcher_signals"],
+                                                incident["initial_hypotheses"])
+            if same_episode(prior_profile, profile):
+                self.journal.update_observation(incident_id, latest_observation(settled, window, settled=True))
+                reserved = next((entry for entry in episodes if entry["opened_end"] == due["end"]), None)
+                if reserved:
+                    episode["latest_end"] = max(episode["latest_end"], reserved["latest_end"])
+                    episodes.remove(reserved)
+                watcher_fields["document"] = canonical(assessment.state)
+                self.journal.write([self.journal.put("watcher_state", watcher_fields, "window_end = :end",
+                                                     {":end": end.isoformat()})])
+                return "EXISTING_INCIDENT_UPDATED"
         reasoner = None
         if self.model_available(now) and settled.signals != ["request_drop"]:
             from frostwatch.bedrock_analyst import AdaptiveBedrockAnalyst, BedrockAnalyst
@@ -247,12 +320,12 @@ class Runtime:
                          if entry["action_id"] == incident["selected_action"]), None)
         if not proposal:
             self.journal.observe(incident)
-            return assessment.decision
+            return "NEW_ANOMALY"
         before = self.evidence.measure(Window(settled_end - timedelta(minutes=1), settled_end), self.workload,
                                        scope=proposal["route_group"],
                                        target_binding=self.targets[proposal["type"]].binding)
         self.response.prepare(incident, proposal["action_id"], before)
-        return assessment.decision
+        return "NEW_ANOMALY"
 
     def advance(self, incident_id):
         record = self.journal.load(incident_id)

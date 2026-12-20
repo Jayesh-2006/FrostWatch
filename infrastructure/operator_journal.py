@@ -148,6 +148,27 @@ class DynamoJournal:
             except KeyError:
                 self.save({"incident": incident, "active": False})
 
+    def update_observation(self, incident_id, observation):
+        """Update only follow-up evidence, with the same revision guard as responders."""
+        for _ in range(3):
+            try:
+                with self.transaction():
+                    record = self.load(incident_id)
+                    incident = record["incident"]
+                    previous = incident.get("latest_observation", {})
+                    latest = previous.get("window", incident["observation_window"])
+                    end = observation["window"]["end"]
+                    if end > latest["end"] or (end == latest["end"] and observation["settled"]
+                                               and previous.get("settled") is False):
+                        incident["latest_observation"] = observation
+                        self.save(record)
+                return True
+            except KeyError:
+                return False
+            except Conflict:
+                continue
+        raise Conflict("observation_update_conflict")
+
     def active_incidents(self):
         active = self.read("active").get("incident_id")
         return [active] if active else []

@@ -41,6 +41,11 @@ export type IncidentState =
   | "NEEDS_REVIEW";
 
 export type WatcherDecision =
+  | "NORMAL"
+  | "NEW_ANOMALY"
+  | "EXISTING_INCIDENT_UPDATED"
+  | "INVESTIGATION_PENDING"
+  | "INVESTIGATION_CAPACITY"
   | "normal"
   | "insufficient_evidence"
   | "anomaly"
@@ -496,6 +501,7 @@ export interface IncidentRecord {
   observation_window: TimeWindow;
   baseline_window: TimeWindow;
   baseline_minutes?: TimeWindow[];
+  latest_observation?: { window: TimeWindow; signals: string[]; hypotheses: string[]; settled: boolean };
   state: IncidentState;
   watcher_signals: string[];
   initial_hypotheses: string[];

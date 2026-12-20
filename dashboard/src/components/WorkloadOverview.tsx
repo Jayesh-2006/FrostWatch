@@ -90,7 +90,7 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
   const hasObservedWaf = summary !== null && summary.waf_requests > 0;
 
   const anomalyCount = evaluations.filter(
-    (e) => e.decision === "anomaly" || e.decision === "duplicate"
+    (e) => e.decision === "anomaly" || e.decision === "NEW_ANOMALY" || e.decision === "duplicate"
   ).length;
   const attentionCount = evaluations.filter(
     (e) =>

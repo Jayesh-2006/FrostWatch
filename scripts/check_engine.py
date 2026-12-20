@@ -110,7 +110,7 @@ def check_replay(workload, end):
         assert int(item["expires_at"]["N"]) == int(minute_end.timestamp()) + ttl
 
     assessment = assess_window(workload, evidence, window, {})
-    assert assessment.decision == "anomaly"
+    assert assessment.decision == "NEW_ANOMALY"
     incident = build_incident(workload, evidence, window, assessment, mock_finding)
     proposals, results = incident["proposed_actions"], incident["sandbox_results"]
     rates = [draft for draft in proposals if draft["type"] == "waf_rate_limit"]
@@ -194,7 +194,7 @@ def check_replay(workload, end):
     with patch.object(operator_runtime, "clock", return_value=scheduled + timedelta(seconds=5)), \
             patch.object(operator_runtime, "build_incident", side_effect=reordered_incident), \
             patch.dict("os.environ", {"TELEMETRY_TABLE": "fixture"}):
-        assert runtime.investigate({"time": scheduled.isoformat(), "offset": 0}) == "anomaly"
+        assert runtime.investigate({"time": scheduled.isoformat(), "offset": 0}) == "NEW_ANOMALY"
     runtime.response.prepare.assert_not_called()
     queued_state = runtime.journal.put.call_args.args[1]
     assert runtime.journal.put.call_args.args[0] == "watcher_state"
@@ -277,7 +277,7 @@ def check_watcher(workload, end):
             if index == 12:
                 assert state["healthy_minutes"] != initial_baseline and not state["recovering"]
             if index == 14:
-                assert assessment.decision == "anomaly" and "scraping" in assessment.hypotheses
+                assert assessment.decision == "NEW_ANOMALY" and "scraping" in assessment.hypotheses
                 assert state["signal_streaks"]["catalog_concentration"] == 1
             assert investigate(workload, evidence, window, store)["decision"] == "duplicate"
         stale_window = Window(window.start - MINUTE, window.end - MINUTE)
@@ -295,8 +295,8 @@ def check_watcher(workload, end):
         assert gap.state["healthy_minutes"] == state["healthy_minutes"]
         stricter = replace(workload, detection=replace(workload.detection, minimum_requests=100))
         assert assess_window(stricter, gap_evidence, gap_window, {}).decision == "insufficient_evidence"
-    assert decisions[:6] == ["anomaly", "cooldown", "cooldown", "cooldown", "cooldown", "anomaly"]
-    print("Consecutive sustained flood, freeze, recovery, distinct scraping cooldown and duplicate windows passed.")
+    assert decisions[:6] == ["NEW_ANOMALY"] + ["EXISTING_INCIDENT_UPDATED"] * 5
+    print("Consecutive sustained flood, freeze, recovery, distinct scraping episode and duplicate windows passed.")
 
 
 def check_cache(workload, end):

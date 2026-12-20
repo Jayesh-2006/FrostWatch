@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from uuid import NAMESPACE_URL, uuid5
 from datetime import datetime, timedelta
 from statistics import median
 from typing import TypedDict
@@ -129,6 +130,44 @@ class Assessment:
     signals: list[str]
     hypotheses: list[str]
     baseline: list[dict]
+    episode_end: str | None = None
+
+
+def incident_id_for(workload_id: str, end: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"frostwatch/{workload_id}/{end}"))
+
+
+def observation_profile(blocks, signals, hypotheses):
+    """Compare aggregate behavior without retaining client identifiers or payloads."""
+    mechanisms = sorted(hypotheses or signals)
+    metrics = {block["id"]: block["metrics"]["current"] for block in blocks}
+    shape = {}
+    for mechanism, role in (("bot_flood", "login"), ("scraping", "catalog")):
+        if mechanism in mechanisms:
+            row = metrics.get(role, {})
+            for field in ("share_of_app", "top_two_client_share", "login_failure_rate"):
+                if row.get(field) is not None:
+                    shape[f"{role}.{field}"] = row[field]
+    return {"mechanisms": mechanisms, "shape": shape}
+
+
+def same_episode(previous, current):
+    # A newly emerging mechanism is independent even if another one continues.
+    if not set(current["mechanisms"]).issubset(previous["mechanisms"]):
+        return False
+    # A large change in two independent behavioral measurements can distinguish
+    # a new attack of the same mechanism; mere volume fluctuations cannot.
+    comparable = previous["shape"].keys() & current["shape"].keys()
+    return sum(abs(previous["shape"][key] - current["shape"][key]) >= .35
+               for key in comparable) < 2
+
+
+def latest_observation(assessment, window, *, settled):
+    return {"window": {"start": (window.end - timedelta(minutes=1)).isoformat(),
+                       "end": window.end.isoformat()},
+            "signals": assessment.signals, "hypotheses": assessment.hypotheses,
+            "profile": observation_profile(assessment.blocks, assessment.signals, assessment.hypotheses),
+            "evidence": assessment.blocks, "settled": settled}
 
 
 def assess_window(workload: Workload, evidence: Evidence, window: Window, previous: dict, *,
@@ -221,10 +260,13 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
             state["recovering"] = True
             state.pop("pending_healthy_minute", None)
             return assessment
-        assessment.decision = "normal"
+        assessment.decision = "NORMAL"
         recovery = (previous.get("recovery_streak", 0) if consecutive else 0) + 1
         recovery_needed = thresholds.recovery_minutes * (60 // cadence_seconds)
+        if recovery >= recovery_needed:
+            state["episodes"] = []
         if freeze_baseline:
+            state["recovery_streak"] = recovery
             state["recovering"] = True
         elif not state.get("recovering") or recovery >= recovery_needed:
             if cadence_seconds == 60:
@@ -241,14 +283,20 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
     state.update(recovering=True, signal_streaks={signal: prior_streaks.get(signal, 0) + 1
                                                  for signal in assessment.signals},
                  anomaly_streak=(previous.get("anomaly_streak", 0) if consecutive else 0) + 1)
-    mechanisms = assessment.hypotheses or assessment.signals
-    investigated = dict(previous.get("last_investigated", {}))
-    cutoff = (window.end - timedelta(minutes=thresholds.cooldown_minutes)).isoformat()
-    if all(investigated.get(key, "") > cutoff for key in mechanisms):
-        assessment.decision = "cooldown"
-        return assessment
-    investigated.update({key: end for key in mechanisms})
-    state["last_investigated"] = investigated
-    assessment.decision = "anomaly"
+    profile = observation_profile(assessment.blocks, assessment.signals, assessment.hypotheses)
+    # A bounded continuity gap bridges overlapping/late observations. It is not
+    # a cooldown: unrelated evidence is eligible on the very next tick.
+    cutoff = (window.end - timedelta(minutes=thresholds.recovery_minutes)).isoformat()
+    episodes = [item.copy() for item in previous.get("episodes", []) if item["latest_end"] >= cutoff]
+    matching = next((item for item in reversed(episodes) if same_episode(item["profile"], profile)), None)
+    if matching:
+        matching["latest_end"] = end
+        assessment.episode_end = matching["opened_end"]
+        assessment.decision = "EXISTING_INCIDENT_UPDATED"
+    else:
+        episodes.append({"opened_end": end, "latest_end": end, "profile": profile})
+        assessment.episode_end = end
+        assessment.decision = "NEW_ANOMALY"
+    state["episodes"] = episodes[-8:]
+    state.pop("last_investigated", None)
     return assessment
-

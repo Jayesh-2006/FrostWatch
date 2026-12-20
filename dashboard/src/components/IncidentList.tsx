@@ -156,7 +156,7 @@ export const IncidentList: React.FC<IncidentListProps> = ({
         {filtered.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
             {provenance === "live_api" && entries.length === 0
-              ? "No live incidents returned by GET /incidents yet. Recent Watcher checks were normal, insufficient_evidence, or within cooldown."
+              ? "No live incidents returned by GET /incidents yet. Recent Watcher checks may be normal, awaiting sufficient evidence, or awaiting investigation."
               : "No matching incidents or Watcher evaluations."}
           </div>
         ) : (
