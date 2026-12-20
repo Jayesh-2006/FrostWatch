@@ -341,6 +341,10 @@ def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
             "observed_requests": len(rows), "sample_n": len(samples[each]),
             "app_without_waf_match": sum(row.waf_disposition is None for row in minute_app),
             "waf_unjoined_allows": sum(row.waf_disposition == "ALLOW" and row.gateway_request_id not in linked for row in minute_edge),
+            "waf_unjoined_application_allows": sum(row.waf_disposition == "ALLOW" and row.method != "OPTIONS"
+                                                    and row.gateway_request_id not in linked for row in minute_edge),
+            "app_waf_scope_mismatches": sum(row.route_group != edges[key].route_group or row.method != edges[key].method
+                                            for row in minute_app if (key := row.gateway_request_id or row.request_id) in edges),
             "routes": route_metrics,
         })
         each += timedelta(minutes=1)

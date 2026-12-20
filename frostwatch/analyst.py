@@ -83,6 +83,21 @@ def _prerequisite(name, current, baseline):
         raise ValueError("unsupported_demand_surge")
 
 
+def fixed_support_constraints(blocks: list[EvidenceBlock]) -> dict[str, str]:
+    """Expose the same numerical prerequisites that validate fixed submissions."""
+    metrics = {block["id"]: block["metrics"] for block in blocks}
+    result = {}
+    for name, scope in SCOPES.items():
+        block = metrics[scope]
+        try:
+            _prerequisite(name, block["current"], block["baseline"])
+        except ValueError as exc:
+            result[name] = str(exc)
+        else:
+            result[name] = "prerequisite_met"
+    return result
+
+
 def _submission(raw, fields):
     if not isinstance(raw, str):
         raise ValueError("invalid_finding_size")

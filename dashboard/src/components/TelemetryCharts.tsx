@@ -51,7 +51,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
 
   const minuteSeries = useMemo(() => {
     const minutes = [...(telemetry?.minutes ?? [])].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-    return minutes.flatMap((m, index) => {
+    const points = minutes.flatMap((m, index) => {
       const point = {
         minute: formatUtcMinute(m.start),
         app_requests: m.app_requests,
@@ -70,7 +70,19 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         ? [{ minute: formatUtcMinute(minutes[index - 1].end) }, point]
         : [point];
     });
-  }, [telemetry?.minutes]);
+    const previousEnd = minutes.length ? Date.parse(minutes[minutes.length - 1].end) : -Infinity;
+    const preview = (telemetry?.live_preview?.minutes ?? []).filter((m) => Date.parse(m.start) >= previousEnd);
+    if (preview.length && minutes.length && Date.parse(preview[0].start) > previousEnd) {
+      points.push({ minute: formatUtcMinute(minutes[minutes.length - 1].end) });
+    }
+    return [...points, ...preview.map((m) => ({
+      minute: `${formatUtcMinute(m.start)}*`, app_requests: m.app_requests,
+      waf_allowed: m.waf_allowed, waf_terminated: m.waf_blocked ?? m.waf_terminated,
+      app_p95_ms: m.app_p95_ms, dependency_p95_ms: m.dependency_p95_ms,
+      app_4xx: m.app_4xx, app_5xx: m.app_5xx, login_failures: m.login_failures,
+      cart_added: m.cart_added, checkout_completed: m.checkout_completed,
+    }))];
+  }, [telemetry?.minutes, telemetry?.live_preview]);
 
   const routeTotals = useMemo(() => {
     const endpointRows = telemetry?.summary?.endpoint_breakdown;
@@ -235,7 +247,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         <div className="space-y-4 p-4">
           {isLiveApi && (
             <p className="text-[11px] text-slate-500">
-              {minuteSeries.length ? "Settled one-minute aggregates · gaps indicate unavailable history." : "Awaiting settled historical aggregates. Current observations appear in the overview."}
+              {minuteSeries.length ? "Settled minutes plus provisional observations marked * · counts can increase as logs arrive." : "Awaiting settled historical aggregates. Current observations appear in the overview."}
             </p>
           )}
           {/* Separated WAF Edge vs Application Time-Series Charts */}

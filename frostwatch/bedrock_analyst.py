@@ -11,7 +11,7 @@ from strands.models import BedrockModel
 from strands.tools.executors import SequentialToolExecutor
 from typing_extensions import NotRequired, TypedDict
 
-from frostwatch.analyst import SYSTEM_PROMPT
+from frostwatch.analyst import SYSTEM_PROMPT, fixed_support_constraints
 from frostwatch.investigation import InvestigationEvidence
 
 MODELS = {"micro": "amazon.nova-micro-v1:0", "lite": "amazon.nova-lite-v1:0"}
@@ -143,7 +143,10 @@ class BedrockAnalyst:
                 baseline = block["metrics"]["baseline"]
                 for key in ANALYST_METRICS[block["id"]]:
                     lines.append(f"{key}: {json.dumps(current[key])} vs {json.dumps(baseline[key])}")
-            lines.append("Assess competing hypotheses and call submit_finding now.")
+            lines.append("Required numerical support checks: " + json.dumps(fixed_support_constraints(blocks)))
+            lines.append("Only hypotheses with prerequisite_met may be marked supported. Passing a check is necessary, "
+                         "but you must still assess all measurements and conflicts. If a check fails, use possible or "
+                         "contradicted as justified; never label it supported. Call submit_finding now.")
             return "\n".join(lines)
 
         @tool

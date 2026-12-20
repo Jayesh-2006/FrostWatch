@@ -83,3 +83,6 @@ temp/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local presentation materials
+/Frostwatch Project Status.pdf

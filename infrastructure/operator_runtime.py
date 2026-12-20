@@ -274,7 +274,8 @@ class Runtime:
             return "insufficient_evidence"
         blocks = evidence_blocks([*due["baseline"], evidence.minutes[-1]])
         signals, hypotheses = detect(blocks, self.workload.detection)
-        if not signals or not set(signals).intersection(due["signals"]):
+        if not signals or (not set(signals).intersection(due["signals"])
+                           and not set(hypotheses).intersection({"bot_flood", "scraping", "slow_database"})):
             return "insufficient_evidence"
         settled = Assessment("NEW_ANOMALY", {"anomaly_streak": due["anomaly_streak"], "signal_streaks": due["signal_streaks"]},
                              blocks, signals, hypotheses, due["baseline"])
@@ -306,6 +307,13 @@ class Runtime:
                 self.journal.write([self.journal.put("watcher_state", watcher_fields, "window_end = :end",
                                                      {":end": end.isoformat()})])
                 return "EXISTING_INCIDENT_UPDATED"
+        # The settled attack profile is authoritative for future deduplication.
+        reserved = next((item for item in episodes if item["opened_end"] == due["end"]), None)
+        if reserved and reserved["profile"] != profile:
+            reserved["profile"] = profile
+            watcher_fields["document"] = canonical(assessment.state)
+            self.journal.write([self.journal.put("watcher_state", watcher_fields, "window_end = :end",
+                                                 {":end": end.isoformat()})])
         reasoner = None
         if self.model_available(now) and settled.signals != ["request_drop"]:
             from frostwatch.bedrock_analyst import AdaptiveBedrockAnalyst, BedrockAnalyst
@@ -467,8 +475,14 @@ def watcher(event, context):
                                   last_success_at=max(health.get("last_success_at") or "", completed))
             health.update(interval_seconds=WATCH_INTERVAL_SECONDS, observation_window_seconds=60,
                           baseline_window_minutes=Workload.load().window_minutes,
-                          baseline_minutes_collected=len(state.get("healthy_minutes", [])),
-                          baseline_frozen=bool(state.get("recovering")))
+                          baseline_minutes_collected=len(state.get("healthy_minutes") or state.get("warmup_minutes", [])),
+                          baseline_ready=len(state.get("healthy_minutes", [])) == Workload.load().window_minutes,
+                          baseline_frozen=bool(state.get("recovering")),
+                          pending_investigations=[{"observation_end": item["end"], "signals": item["signals"],
+                                                   "hypotheses": item["hypotheses"],
+                                                   "eligible_at": (datetime.fromisoformat(item["end"]) + timedelta(
+                                                       seconds=EVIDENCE_SETTLE_SECONDS)).isoformat()}
+                                                  for item in state.get("pending_investigations", [])])
             try:
                 journal.write([journal.put("watcher_health", {"revision": revision + 1, "document": canonical(health)},
                                            "revision = :revision" if revision else "attribute_not_exists(record_key)",

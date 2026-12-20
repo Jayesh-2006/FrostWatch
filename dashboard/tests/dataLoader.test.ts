@@ -257,7 +257,7 @@ test("cognito auth validates access tokens, rejects ID tokens, tracks group role
 
   assert.equal(MIN_POLL_INTERVAL_MS, 3000);
   assert.equal(DEFAULT_POLL_INTERVAL_MS, 3000);
-  assert.ok(SIMULATION_POLL_INTERVAL_MS >= 15000 && SIMULATION_POLL_INTERVAL_MS <= 30000);
+  assert.equal(SIMULATION_POLL_INTERVAL_MS, 2000);
 });
 
 test("operator API client forwards access token, parses live_apply_enabled, preserves null telemetry, and never fakes responses", async () => {

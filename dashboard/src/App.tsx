@@ -49,6 +49,7 @@ import type {
   ActiveMitigationSummary,
   AuthSession,
   CurrentIncidentSummary,
+  IncidentTotals,
   DataProvenance,
   LiveApiConfig,
   SimulationRun,
@@ -165,6 +166,7 @@ export const App: React.FC = () => {
     CAPTURED_FOUNDATION_TELEMETRY
   );
   const [watcher, setWatcher] = useState<WatcherStatus | null>(null);
+  const [incidentTotals, setIncidentTotals] = useState<IncidentTotals | null>(null);
   const [currentIncident, setCurrentIncident] = useState<CurrentIncidentSummary | null>(null);
   const [activeMitigation, setActiveMitigation] = useState<ActiveMitigationSummary | null>(null);
   const [freshnessNowMs, setFreshnessNowMs] = useState<number>(() => Date.now());
@@ -215,6 +217,7 @@ export const App: React.FC = () => {
   const callbackExchange = useRef<ReturnType<typeof completeCognitoCallbackIfPresent> | null>(null);
   const connectionGeneration = useRef(0);
   const pollInFlight = useRef<number | null>(null);
+  const liveSnapshotGeneration = useRef<number | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
   const simPollInFlight = useRef<number | null>(null);
@@ -287,6 +290,7 @@ export const App: React.FC = () => {
       setSimulationFaultEnabled(null);
       setWatcher(null);
       setCurrentIncident(null);
+      setIncidentTotals(null);
       setActiveMitigation(null);
       setDecisionBusy(false);
       setDecisionPendingAction(null);
@@ -518,8 +522,17 @@ export const App: React.FC = () => {
           workloadId: cfg.workloadId,
           bearerToken: activeSession.accessToken,
           signal: controller.signal,
+          onTelemetry: (capture) => {
+            // After the initial authenticated snapshot, render metrics as soon
+            // as they arrive, even when the incident history request is slower.
+            if (controller.signal.aborted || connectionGeneration.current !== generation
+                || liveSnapshotGeneration.current !== generation) return;
+            setTelemetry(capture);
+            setFreshnessNowMs(Date.now());
+          },
         });
         if (connectionGeneration.current !== generation || controller.signal.aborted) return;
+        liveSnapshotGeneration.current = generation;
         pollBackoffUntilMs.current = 0;
         setLiveError(null);
         setLiveConnected(true);
@@ -530,6 +543,7 @@ export const App: React.FC = () => {
         setSimulationFaultEnabled(snap.simulationFaultEnabled);
         setWatcher(snap.watcher);
         setCurrentIncident(snap.currentIncident);
+        setIncidentTotals(snap.incidentTotals);
         setActiveMitigation(snap.activeMitigation);
         if (snap.workload) setWorkload(snap.workload);
         // Preserve chart continuity across refreshes; never inject mock data on live snapshots.
@@ -671,6 +685,7 @@ export const App: React.FC = () => {
       setSimulationFaultEnabled(null);
       setWatcher(null);
       setCurrentIncident(null);
+      setIncidentTotals(null);
       setActiveMitigation(null);
       clearSimulationState();
       setProvenance("imported_file");
@@ -1253,6 +1268,7 @@ export const App: React.FC = () => {
               watcher={watcher}
               freshness={effectiveFreshness}
               currentIncident={currentIncident}
+              incidentTotals={incidentTotals}
               activeMitigation={activeMitigation}
               evaluations={evaluations}
               provenance={provenance}
@@ -1268,6 +1284,9 @@ export const App: React.FC = () => {
                   setSelectedKey(match.record_key);
                   setDecisionError(null);
                   setDecisionNotice(null);
+                  document
+                    .getElementById("incident-detail-panel")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
                 }
               }}
             />
@@ -1295,7 +1314,7 @@ export const App: React.FC = () => {
                   }}
                 />
               </div>
-              <div className="lg:col-span-8">
+              <div id="incident-detail-panel" className="lg:col-span-8">
                 <IncidentDetail
                   entry={selectedEntry}
                   provenance={provenance}

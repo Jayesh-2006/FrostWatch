@@ -33,6 +33,8 @@ All existing fields remain intact. New fields are optional so the updated dashbo
 
 ---
 
+The optional `telemetry.live_preview` contains observed application and WAF counts for the latest sixty seconds and provisional calendar-minute chart points. Null counts indicate no received records. Preview points may change as logs arrive and are separate from the settled summary, historical aggregates and mitigation evidence. A missing preview leaves the existing settled snapshot available. Watcher health optionally reports `baseline_ready` and pending investigations with `observation_end`, `signals`, `hypotheses` and `eligible_at` (the existing settlement gate).
+
 ## Exact Additive Response Schemas
 
 ### 1. `GET /health`

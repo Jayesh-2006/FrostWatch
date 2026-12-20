@@ -170,6 +170,24 @@ def latest_observation(assessment, window, *, settled):
             "evidence": assessment.blocks, "settled": settled}
 
 
+def incomplete_minute(row):
+    # API Gateway can answer OPTIONS without invoking the application. Keep
+    # those edge events in traffic counts, but do not require an app join.
+    return bool(row.get("app_without_waf_match") or row.get("app_waf_scope_mismatches")
+                or row.get("waf_unjoined_application_allows", row.get("waf_unjoined_allows")))
+
+
+def warmup_candidate(row, thresholds):
+    catalog = row.get("routes", {}).get("catalog", {})
+    concentration = ratio(catalog.get("top_app_client_requests", 0), catalog.get("app_requests_with_client", 0)) or 0
+    concentrated_repeats = (catalog.get("app_requests", 0) >= thresholds.catalog_min_requests
+                            and concentration >= thresholds.catalog_top_share
+                            and catalog.get("rapid_repeat_requests", 0) >= thresholds.repeat_increase)
+    return (row["app_requests"] >= thresholds.minimum_requests and not row.get("waf_terminated")
+            and row.get("login_failures", 0) < thresholds.login_failure_count
+            and not concentrated_repeats and not incomplete_minute(row))
+
+
 def assess_window(workload: Workload, evidence: Evidence, window: Window, previous: dict, *,
                   cadence_seconds=60, freeze_baseline=False) -> Assessment:
     """Advance bounded healthy history and reserve investigations by detected mechanism."""
@@ -216,9 +234,9 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
         elif pending and pending["end"] <= current["start"]:
             healthy = [*healthy, pending][-workload.window_minutes:]
             state.pop("pending_healthy_minute", None)
-        if healthy and window.end - datetime.fromisoformat(healthy[-1]["end"]) > timedelta(seconds=workload.aggregate_ttl_seconds):
-            healthy = []
-            state["healthy_minutes"] = []
+        cutoff = (window.end - timedelta(seconds=workload.aggregate_ttl_seconds)).isoformat()
+        healthy = [row for row in healthy if row["end"] >= cutoff]
+        state["healthy_minutes"] = healthy if len(healthy) == workload.window_minutes else []
     if len(healthy) != workload.window_minutes:
         candidates = evidence.minutes[:-1]
         if cadence_seconds < 60:
@@ -226,17 +244,30 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
             # reject historical login abuse, edge blocks and concentrated activity.
             if freeze_baseline:
                 return assessment
-            candidates = [row for row in candidates if row["app_requests"] >= thresholds.minimum_requests
-                          and not row.get("waf_terminated") and row.get("login_failures", 0) < thresholds.login_failure_count
-                          and not row.get("app_without_waf_match") and not row.get("waf_unjoined_allows")
-                          and row["start"] >= previous.get("last_anomaly_end", "")]
-            if len(candidates) == workload.window_minutes:
-                for index, row in enumerate(candidates):
-                    others = [value for position, value in enumerate(candidates) if position != index]
-                    if detect(evidence_blocks([*others, row]), thresholds)[0]:
-                        return assessment
-            if len(candidates) != workload.window_minutes:
+            # Only settled historical buckets can contribute. Retain sparse
+            # valid candidates across quiet periods, without requiring five
+            # contiguous populated minutes or counting overlapping buckets.
+            cutoff = max((window.end - timedelta(seconds=workload.aggregate_ttl_seconds)).isoformat(),
+                         previous.get("last_anomaly_end", ""))
+            candidates = sorted([*healthy, *previous.get("warmup_minutes", []), *candidates], key=lambda row: row["start"])
+            warm = []
+            for row in candidates:
+                if (row["start"] >= cutoff and row["end"] <= current["start"]
+                        and (not warm or row["start"] >= warm[-1]["end"])
+                        and warmup_candidate(row, thresholds)):
+                    warm.append(row)
+            warm = warm[-workload.window_minutes:]
+            if len(warm) == workload.window_minutes:
+                # Leave-one-out checks validate every candidate against four
+                # independent measurements before allowing any investigation.
+                warm = [row for index, row in enumerate(warm)
+                        if not detect(evidence_blocks([*[value for position, value in enumerate(warm)
+                                                        if position != index], row]), thresholds)[0]]
+            state["warmup_minutes"] = warm
+            if len(warm) != workload.window_minutes:
                 return assessment
+            candidates = warm
+            state.pop("warmup_minutes", None)
         elif any(row["app_requests"] < thresholds.minimum_requests for row in candidates):
             return assessment
         healthy = candidates
@@ -251,20 +282,27 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
         state["recovering"] = True
         state.pop("pending_healthy_minute", None)
         return assessment
+    if cadence_seconds < 60 and incomplete_minute(current) and assessment.signals == ["request_drop"]:
+        # The partial arrival of application logs cannot establish a drop.
+        assessment.signals = []
+        state["recovering"] = True
+        state.pop("pending_healthy_minute", None)
+        return assessment
     if not assessment.signals:
         if current["app_requests"] < thresholds.minimum_requests:
             state["recovering"] = True
             state.pop("pending_healthy_minute", None)
             return assessment
-        if cadence_seconds < 60 and (current.get("app_without_waf_match") or current.get("waf_unjoined_allows")):
+        if cadence_seconds < 60 and incomplete_minute(current):
             state["recovering"] = True
             state.pop("pending_healthy_minute", None)
             return assessment
         assessment.decision = "NORMAL"
         recovery = (previous.get("recovery_streak", 0) if consecutive else 0) + 1
         recovery_needed = thresholds.recovery_minutes * (60 // cadence_seconds)
-        if recovery >= recovery_needed:
-            state["episodes"] = []
+        # A complete normal observation closes incident continuity immediately.
+        # Baseline adaptation still requires the configured recovery streak.
+        state["episodes"] = []
         if freeze_baseline:
             state["recovery_streak"] = recovery
             state["recovering"] = True

@@ -18,6 +18,7 @@ import type {
   ActiveMitigationSummary,
   AuthSession,
   CurrentIncidentSummary,
+  IncidentTotals,
   DataProvenance,
   TelemetryCapture,
   WatcherEvaluationEntry,
@@ -37,6 +38,7 @@ import {
   formatUtcTime,
   labelActionType,
   labelIncidentType,
+  severityClasses,
   stateClasses,
 } from "../utils/formatters";
 
@@ -46,6 +48,7 @@ interface WorkloadOverviewProps {
   watcher: WatcherStatus | null;
   freshness: DerivedFreshness;
   currentIncident: CurrentIncidentSummary | null;
+  incidentTotals: IncidentTotals | null;
   activeMitigation: ActiveMitigationSummary | null;
   evaluations: WatcherEvaluationEntry[];
   provenance: DataProvenance;
@@ -64,6 +67,7 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
   watcher,
   freshness,
   currentIncident,
+  incidentTotals,
   activeMitigation,
   evaluations,
   provenance,
@@ -99,65 +103,100 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
         e.incident.state
       )
   ).length;
-  const bedrockCount = evaluations.filter(
-    (e) => e.incident?.analysis_source === "bedrock"
-  ).length;
+  const loadedModelCalls = evaluations.reduce(
+    (total, entry) => total + (entry.incident?.model_usage?.model_calls ?? 0), 0
+  );
   const rulesCount = evaluations.filter(
     (e) => e.incident?.analysis_source === "rules"
   ).length;
 
-  const derivedCurrentIncident: CurrentIncidentSummary | null =
-    currentIncident ??
-    (() => {
-      const active = evaluations.find(
-        (e) =>
-          e.incident &&
-          [
-            "NEEDS_REVIEW",
-            "PENDING_APPROVAL",
-            "APPLYING",
-            "VERIFYING",
-            "ROLLING_BACK",
-            "PLANNED",
-          ].includes(e.incident.state)
-      )?.incident;
-      if (!active) return null;
-      return {
-        incident_id: active.incident_id,
-        primary_type: active.primary_type,
-        severity: active.severity,
-        state: active.state,
-        opened_at: active.opened_at,
-        approval_status: active.approval?.status ?? null,
-        approval_expires_at: active.approval?.expires_at ?? null,
-      };
-    })();
+  const latestEvaluationIncident = (() => {
+    let newest: WatcherEvaluationEntry | null = null;
+    let newestTs = -Infinity;
+    for (const entry of evaluations) {
+      if (!entry.incident) continue;
+      const parsed = Date.parse(entry.incident.opened_at);
+      const ts = Number.isNaN(parsed) ? 0 : parsed;
+      if (newest === null || ts > newestTs) {
+        newest = entry;
+        newestTs = ts;
+      }
+    }
+    return newest;
+  })();
 
-  const derivedMitigation: ActiveMitigationSummary | null =
-    activeMitigation ??
-    (() => {
-      const inc = evaluations.find(
-        (e) =>
-          e.incident &&
-          e.incident.execution?.applied_actions?.length &&
-          ["APPLYING", "VERIFYING", "RESOLVED", "ROLLING_BACK", "NEEDS_REVIEW"].includes(
-            e.incident.state
-          )
-      )?.incident;
-      if (!inc || !inc.execution?.applied_actions?.length) return null;
-      const applied = inc.execution.applied_actions[0];
-      const action = inc.proposed_actions.find((a) => a.action_id === applied.action_id);
+  const latestDetectedIncident: {
+    summary: CurrentIncidentSummary;
+    provenance: DataProvenance;
+    inEvaluations: boolean;
+  } | null = (() => {
+    const evalInc = latestEvaluationIncident?.incident ?? null;
+    const evalTs = evalInc ? Date.parse(evalInc.opened_at) : -Infinity;
+    const curTs = currentIncident?.opened_at ? Date.parse(currentIncident.opened_at) : -Infinity;
+
+    if (currentIncident && (!evalInc || (!Number.isNaN(curTs) && curTs >= (Number.isNaN(evalTs) ? 0 : evalTs)))) {
       return {
-        incident_id: inc.incident_id,
-        action_id: applied.action_id,
-        type: action?.type ?? "unknown",
-        route_group: action?.route_group ?? null,
-        state: inc.state,
-        applied_at: applied.applied_at,
-        expires_at: applied.expires_at,
-        rollback_status: inc.rollback?.status ?? null,
+        summary: currentIncident,
+        provenance: isLiveApi ? "live_api" : provenance,
+        inEvaluations: evaluations.some((e) => e.incident?.incident_id === currentIncident.incident_id),
       };
-    })();
+    }
+
+    if (evalInc && latestEvaluationIncident) {
+      return {
+        summary: {
+          incident_id: evalInc.incident_id,
+          primary_type: evalInc.primary_type,
+          severity: evalInc.severity,
+          state: evalInc.state,
+          opened_at: evalInc.opened_at,
+          approval_status: evalInc.approval?.status ?? null,
+          approval_expires_at: evalInc.approval?.expires_at ?? null,
+        },
+        provenance: isLiveApi ? "live_api" : latestEvaluationIncident.provenance,
+        inEvaluations: true,
+      };
+    }
+
+    return null;
+  })();
+
+  const derivedMitigation: ActiveMitigationSummary | null = isLiveApi
+    ? activeMitigation
+    : activeMitigation ??
+      (() => {
+        const inc = evaluations.find(
+          (e) =>
+            e.incident &&
+            e.incident.execution?.applied_actions?.length &&
+            ["APPLYING", "VERIFYING", "RESOLVED", "ROLLING_BACK", "NEEDS_REVIEW"].includes(
+              e.incident.state
+            )
+        )?.incident;
+        if (!inc || !inc.execution?.applied_actions?.length) return null;
+        const applied = inc.execution.applied_actions[0];
+        const action = inc.proposed_actions.find((a) => a.action_id === applied.action_id);
+        return {
+          incident_id: inc.incident_id,
+          action_id: applied.action_id,
+          type: action?.type ?? "unknown",
+          route_group: action?.route_group ?? null,
+          state: inc.state,
+          applied_at: applied.applied_at,
+          expires_at: applied.expires_at,
+          rollback_status: inc.rollback?.status ?? null,
+        };
+      })();
+
+  const cooldownExpiry = watcher?.cooldown_until ?? watcher?.cooldown_expires_at ?? null;
+  const incidentSourceBadge =
+    latestDetectedIncident?.provenance === "live_api"
+      ? { label: "LIVE", classes: "border-emerald-200 bg-emerald-50 text-emerald-800" }
+      : latestDetectedIncident?.provenance === "mock_lifecycle_replay"
+        ? { label: "MOCK REPLAY", classes: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800" }
+        : latestDetectedIncident?.provenance === "imported_file"
+          ? { label: "IMPORTED", classes: "border-indigo-200 bg-indigo-50 text-indigo-800" }
+          : { label: "SAVED / OFFLINE", classes: "border-amber-200 bg-amber-50 text-amber-900" };
 
   const freshnessBadgeClass =
     freshness.status === "fresh"
@@ -331,6 +370,13 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
               {rates.windowSeconds !== null ? ` · window=${Math.round(rates.windowSeconds)}s` : ""}
               {summary ? ` · end=${formatUtcTime(summary.window_end).slice(11, 20)}` : ""}
             </p>
+            {isLiveApi && telemetry?.live_preview && (
+              <div className="rounded border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] text-sky-950">
+                <div className="font-semibold">Last 60s observed · provisional</div>
+                <div className="font-mono">App {telemetry.live_preview.app_requests ?? "—"} · WAF {telemetry.live_preview.waf_requests ?? "—"}</div>
+                <div>Counts update as logs arrive. A dash indicates no received events.</div>
+              </div>
+            )}
             {lastError && isLiveApi && (
               <p className="truncate font-mono text-[10px] text-amber-800" title={lastError}>
                 Last refresh issue: {lastError} (showing last valid data)
@@ -364,9 +410,29 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
               watcher?.baseline_minutes_collected !== undefined
                 ? `${watcher.baseline_minutes_collected}/${watcher.baseline_window_minutes ?? workload.window_minutes}m`
                 : `${workload.window_minutes}m`}
-              {watcher?.baseline_frozen ? " (frozen)" : ""}
+              {watcher?.baseline_frozen && watcher?.baseline_ready !== false ? " (frozen)" : ""}
               {watcher?.last_decision ? ` · decision=${watcher.last_decision}` : ""}
             </p>
+            {watcher?.baseline_ready === false && (
+              <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-950">
+                Warming baseline · normal traffic is needed to collect five valid minutes before incident investigation.
+              </p>
+            )}
+            {(watcher?.pending_investigations ?? []).map((pending) => (
+              <div key={pending.observation_end} className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-950">
+                <div className="font-semibold">Anomaly detected · evidence settling</div>
+                <div>{pending.signals.join(", ")}</div>
+                <div>Investigation eligible {formatUtcTime(pending.eligible_at)}</div>
+              </div>
+            ))}
+            {watcher?.last_decision === "cooldown" && (
+              <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-950">
+                Cooldown active — monitoring continues every{" "}
+                <span className="font-mono">{watcher.interval_seconds ?? 15}s</span>; duplicate
+                investigations temporarily suppressed.
+                {cooldownExpiry ? ` Expires ${formatUtcTime(cooldownExpiry)}.` : ""}
+              </p>
+            )}
             {watcher?.last_error && (
               <p className="truncate font-mono text-[10px] text-red-700" title={watcher.last_error}>
                 err={watcher.last_error}
@@ -376,49 +442,84 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
         </div>
 
         <div className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <ShieldAlert className="h-3.5 w-3.5 text-slate-600" />
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                Current Incident &amp; Mitigation
-              </span>
-            </div>
-            {derivedCurrentIncident ? (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldAlert className="h-3.5 w-3.5 text-slate-600" />
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                  Latest Incident &amp; Active Mitigation
+                </span>
+              </div>
+              {latestDetectedIncident && (
                 <span
-                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${stateClasses(
-                    derivedCurrentIncident.state
-                  )}`}
+                  className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${incidentSourceBadge.classes}`}
                 >
-                  {derivedCurrentIncident.state}
+                  {incidentSourceBadge.label}
                 </span>
-                <span className="font-semibold text-slate-800">
-                  {labelIncidentType(derivedCurrentIncident.primary_type)}
-                </span>
-                {onSelectIncident && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectIncident(derivedCurrentIncident.incident_id)}
-                    className="font-mono text-[10px] font-semibold text-teal-700 underline hover:text-teal-900"
+              )}
+            </div>
+            {latestDetectedIncident ? (
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${stateClasses(
+                      latestDetectedIncident.summary.state
+                    )}`}
                   >
-                    Inspect
-                  </button>
-                )}
+                    {latestDetectedIncident.summary.state}
+                  </span>
+                  {(latestDetectedIncident.summary.severity === "low" ||
+                    latestDetectedIncident.summary.severity === "medium" ||
+                    latestDetectedIncident.summary.severity === "high") && (
+                    <span
+                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${severityClasses(
+                        latestDetectedIncident.summary.severity
+                      )}`}
+                    >
+                      {latestDetectedIncident.summary.severity}
+                    </span>
+                  )}
+                  <span className="font-semibold text-slate-800">
+                    {labelIncidentType(latestDetectedIncident.summary.primary_type)}
+                  </span>
+                  {onSelectIncident && latestDetectedIncident.inEvaluations && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectIncident(latestDetectedIncident.summary.incident_id)}
+                      className="font-mono text-[10px] font-semibold text-teal-700 underline hover:text-teal-900"
+                    >
+                      View details
+                    </button>
+                  )}
+                </div>
+                <p
+                  className="font-mono text-[10px] text-slate-500"
+                  title={latestDetectedIncident.summary.incident_id}
+                >
+                  {latestDetectedIncident.summary.incident_id.slice(0, 8)}… ·{" "}
+                  {formatUtcTime(latestDetectedIncident.summary.opened_at)}
+                  {latestDetectedIncident.summary.state === "OBSERVED"
+                    ? " · Observed only — no mitigation applied"
+                    : ""}
+                </p>
               </div>
             ) : (
-              <p className="text-[11px] text-slate-600">No active incident</p>
+              <p className="text-[11px] text-slate-600">
+                {isLiveApi ? "No live incidents detected yet" : "No incidents in current dataset"}
+              </p>
             )}
-            <p className="font-mono text-[10px] text-slate-500">
+            <div className="border-t border-slate-100 pt-1 font-mono text-[10px] text-slate-500">
+              <span className="font-semibold text-slate-600">Active mitigation:</span>{" "}
               {derivedMitigation
-                ? `mitigation=${labelActionType(derivedMitigation.type)}${
+                ? `${labelActionType(derivedMitigation.type)}${
                     derivedMitigation.route_group ? ` (${derivedMitigation.route_group})` : ""
                   } · ${derivedMitigation.state}${
                     derivedMitigation.expires_at
                       ? ` · ttl ${formatUtcTime(derivedMitigation.expires_at).slice(11, 19)}Z`
                       : ""
                   }`
-                : "mitigation=none active"}
-            </p>
+                : "None"}
+            </div>
           </div>
         </div>
       </div>
@@ -632,32 +733,38 @@ export const WorkloadOverview: React.FC<WorkloadOverviewProps> = ({
         <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Incident Queue
+              Incident History
             </span>
             <ShieldAlert className="h-3.5 w-3.5 text-slate-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900">
-              {anomalyCount}
+              {isLiveApi ? (incidentTotals?.total_incidents ?? "—") : anomalyCount}
             </span>
             <span className="text-xs text-slate-500">
-              incidents ({attentionCount} active/gated)
+              {isLiveApi ? "retained incidents" : "incidents"}
             </span>
           </div>
           <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[11px]">
             <div className="flex justify-between">
-              <dt className="text-slate-500">Total Rows</dt>
+              <dt className="text-slate-500">Rows shown</dt>
               <dd className="font-mono font-medium text-slate-800">{evaluations.length}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-500">Bedrock</dt>
-              <dd className="font-mono font-medium text-emerald-700">{bedrockCount}</dd>
+              <dt className="text-slate-500">{isLiveApi ? "Bedrock calls today (UTC)" : "Bedrock calls"}</dt>
+              <dd className="font-mono font-medium text-emerald-700" title={isLiveApi ? incidentTotals?.bedrock_date_utc : undefined}>
+                {isLiveApi ? (incidentTotals?.bedrock_calls_today ?? "—") : loadedModelCalls}
+              </dd>
             </div>
             <div className="col-span-2 flex items-center justify-between">
               <dt className="flex items-center gap-1 text-slate-500">
-                <Cpu className="h-3 w-3" /> Rules Fallback
+                <Cpu className="h-3 w-3" /> Rules (shown)
               </dt>
               <dd className="font-mono font-medium text-amber-700">{rulesCount}</dd>
+            </div>
+            <div className="col-span-2 flex justify-between">
+              <dt className="text-slate-500">Active/gated (shown)</dt>
+              <dd className="font-mono font-medium text-slate-800">{attentionCount}</dd>
             </div>
           </dl>
         </div>

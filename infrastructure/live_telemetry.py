@@ -11,8 +11,9 @@ import json
 import os
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 
-from frostwatch.telemetry import MAX_LOG_ROWS, RequestEvent, Window, aggregate, deduplicate, normalize_app, normalize_waf, parse_message
+from frostwatch.telemetry import MAX_LOG_ROWS, RequestEvent, Window, aggregate, deduplicate, normalize_app, normalize_waf, parse_message, summarize
 from frostwatch.workload import Workload
 from infrastructure.mitigation_targets import AWS_CALLS
 from infrastructure.settings import STAGE
@@ -232,6 +233,38 @@ def source_lag(rows, receipts):
                         for row in rows if (row.gateway_request_id or row.request_id, row.timestamp) in receipts])
 
 
+def live_preview(app, edge, now, history_end):
+    """Observed arrivals only. Never feed provisional display data to Watcher or policy."""
+    preview_start = max(history_end, now.replace(second=0, microsecond=0) - timedelta(minutes=1))
+    minute = preview_start
+    minutes = []
+    app = deduplicate(app)
+    edge = deduplicate(edge)
+    while minute < now:
+        end = min(minute + timedelta(minutes=1), now)
+        current_app = [row for row in app if minute <= row.timestamp < end]
+        current_edge = [row for row in edge if minute <= row.timestamp < end]
+        metrics = summarize(current_app, current_edge)
+        # Missing deliveries are unknown. Positive counts are lower bounds.
+        for key in ("app_requests", "app_4xx", "app_5xx", "login_failures", "cart_added", "checkout_completed", "app_p95_ms", "dependency_p95_ms"):
+            if not current_app:
+                metrics[key] = None
+        for key in ("waf_requests", "waf_allowed", "waf_blocked", "waf_terminated"):
+            if not current_edge:
+                metrics[key] = None
+        if current_app or current_edge:
+            minutes.append({"start": minute.isoformat(), "end": end.isoformat(), **metrics})
+        minute += timedelta(minutes=1)
+    start = now - timedelta(minutes=1)
+    recent_app = [row for row in app if start <= row.timestamp < now]
+    recent_edge = [row for row in edge if start <= row.timestamp < now]
+    return {"window": {"start": start.isoformat(), "end": now.isoformat()},
+            "app_requests": len(recent_app) or None, "waf_requests": len(recent_edge) or None,
+            "newest_app_at": max((row.timestamp.isoformat() for row in recent_app), default=None),
+            "newest_waf_at": max((row.timestamp.isoformat() for row in recent_edge), default=None),
+            "minutes": minutes}
+
+
 def snapshot(table, workload, inventory, *, now=None, ownership_lookup=None, watcher_state=None):
     now = now or datetime.now(timezone.utc)
     watcher_state = watcher_state or {}
@@ -247,6 +280,22 @@ def snapshot(table, workload, inventory, *, now=None, ownership_lookup=None, wat
     padding = timedelta(seconds=JOIN_PADDING_SECONDS)
     app, app_quality, app_receipts = read_source(table, workload, "app", start - padding, end + padding)
     edge, edge_quality, edge_receipts = read_source(table, workload, "waf", start - padding, end + padding)
+    # Keep settled coverage independent. Reuse the padded read and fetch only
+    # the newer tail, or use bounded recent reads if the Watcher is stale.
+    preview_start = max(history_end, now.replace(second=0, microsecond=0) - timedelta(minutes=1))
+    preview_read_start = min(preview_start, now - timedelta(minutes=1))
+    try:
+        if watcher_fresh and start - padding <= preview_read_start:
+            tail_app, _, _ = read_source(table, workload, "app", end + padding, now)
+            tail_edge, _, _ = read_source(table, workload, "waf", end + padding, now)
+            preview_app, preview_edge = [*app, *tail_app], [*edge, *tail_edge]
+        else:
+            preview_app, _, _ = read_source(table, workload, "app", preview_read_start, now)
+            preview_edge, _, _ = read_source(table, workload, "waf", preview_read_start, now)
+        preview = live_preview(preview_app, preview_edge, now, history_end)
+    except (BotoCoreError, ClientError):
+        # A failed optional preview must not discard the settled snapshot.
+        preview = None
     current_app = deduplicate([row for row in app if start <= row.timestamp < end])
     current_edge = deduplicate([row for row in edge if start <= row.timestamp < end])
     for rows, quality, receipts in ((current_app, app_quality, app_receipts),
@@ -325,7 +374,7 @@ def snapshot(table, workload, inventory, *, now=None, ownership_lookup=None, wat
     lags = [quality["ingestion_lag_seconds"]["maximum"] for quality in (app_quality, edge_quality)
             if quality["ingestion_lag_seconds"]["maximum"] is not None]
     return {"window": {"start": start.isoformat(), "end": end.isoformat()}, "summary": summary,
-            "minutes": historical, "records_written": len(current_app) + len(current_edge),
+            "minutes": historical, "live_preview": preview, "records_written": len(current_app) + len(current_edge),
             "freshness": {"status": freshness_status, "has_data": reliable,
                           "coverage_state": quality_state, "idle_confirmed": idle_confirmed,
                           "settling_buffer_seconds": INGESTION_BUFFER_SECONDS,

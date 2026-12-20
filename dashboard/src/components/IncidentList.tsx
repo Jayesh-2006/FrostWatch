@@ -107,10 +107,34 @@ export const IncidentList: React.FC<IncidentListProps> = ({
     >
       <div className="border-b border-slate-200 p-3.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Incidents &amp; Lifecycle Queue
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Incidents &amp; Lifecycle Queue
+            </h2>
+            {provenance && (
+              <span
+                className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
+                  provenance === "live_api"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : provenance === "mock_lifecycle_replay"
+                      ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800"
+                      : provenance === "imported_file"
+                        ? "border-indigo-200 bg-indigo-50 text-indigo-800"
+                        : "border-amber-200 bg-amber-50 text-amber-900"
+                }`}
+              >
+                {provenance === "live_api"
+                  ? "LIVE"
+                  : provenance === "mock_lifecycle_replay"
+                    ? "MOCK REPLAY"
+                    : provenance === "imported_file"
+                      ? "IMPORTED"
+                      : "SAVED / OFFLINE"}
+              </span>
+            )}
+          </div>
           <span className="font-mono text-[11px] text-slate-500">
+            {provenance === "live_api" ? "auto-refresh · " : ""}
             {filtered.length}/{entries.length}
           </span>
         </div>

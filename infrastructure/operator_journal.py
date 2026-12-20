@@ -11,6 +11,8 @@ from frostwatch.policy import canonical
 
 
 WEEK = 7 * 24 * 60 * 60
+INCIDENT_COUNT_REFRESH_SECONDS = 30
+_incident_count_cache = {}
 
 
 class Conflict(ValueError):
@@ -182,6 +184,38 @@ class DynamoJournal:
         now = int(datetime.now(timezone.utc).timestamp())
         return [json.loads(row["document"]["S"])["incident"] for row in rows
                 if int(row.get("expires_at", {}).get("N", now + 1)) > now]
+
+    def totals(self, recent):
+        """Count retained incidents across all index pages and read today's call ledger."""
+        now = datetime.now(timezone.utc)
+        timestamp = int(now.timestamp())
+        latest_id = recent[0]["incident_id"] if recent else None
+        cache_key = (self.table, self.workload_id)
+        cached = _incident_count_cache.get(cache_key)
+        if (cached is None or cached["latest_id"] != latest_id
+                or timestamp - cached["timestamp"] >= INCIDENT_COUNT_REFRESH_SECONDS):
+            params = {
+                "TableName": self.table, "IndexName": "opened",
+                "KeyConditionExpression": "workload_id = :workload",
+                "FilterExpression": "attribute_not_exists(expires_at) OR expires_at > :now",
+                "ExpressionAttributeValues": self.encode({":workload": self.workload_id, ":now": timestamp}),
+                "Select": "COUNT",
+            }
+            total = 0
+            while True:
+                page = self.client.query(**params)
+                total += page["Count"]
+                if not page.get("LastEvaluatedKey"):
+                    break
+                params["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+            cached = {"latest_id": latest_id, "timestamp": timestamp, "total": total,
+                      "counted_at": now.isoformat()}
+            _incident_count_cache[cache_key] = cached
+        date = now.date().isoformat()
+        ledger = self.read("model#" + date)
+        return {"total_incidents": cached["total"], "incident_counted_at": cached["counted_at"],
+                "bedrock_calls_today": int(ledger.get("model_calls", 0)) + 2 * int(ledger.get("investigations", 0)),
+                "bedrock_date_utc": date}
 
     def paused(self):
         item = self.read("pause")

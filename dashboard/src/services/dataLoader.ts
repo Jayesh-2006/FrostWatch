@@ -2,6 +2,7 @@ import type {
   ActiveMitigationSummary,
   CurrentIncidentSummary,
   IncidentRecord,
+  IncidentTotals,
   SandboxResult,
   SimulationRun,
   StartSimulationRequest,
@@ -205,6 +206,7 @@ export interface LiveApiSnapshot {
   currentIncident: CurrentIncidentSummary | null;
   activeMitigation: ActiveMitigationSummary | null;
   evaluations: WatcherEvaluationEntry[];
+  incidentTotals: IncidentTotals | null;
   workload: WorkloadConfig | null;
   fetchedAt: string;
 }
@@ -306,6 +308,7 @@ export async function fetchLiveOperatorSnapshot(params: {
   workloadId: string;
   bearerToken?: string;
   signal?: AbortSignal;
+  onTelemetry?: (telemetry: TelemetryCapture) => void;
 }): Promise<LiveApiSnapshot> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
@@ -340,8 +343,12 @@ export async function fetchLiveOperatorSnapshot(params: {
     }>("/health"),
     getJson<TelemetryCapture | MetricsEnvelope>(
       `/workloads/${encodeURIComponent(params.workloadId)}/metrics`
-    ),
-    getJson<IncidentRecord[] | { incidents?: IncidentRecord[] }>("/incidents"),
+    ).then((metrics) => {
+      const capture = isTelemetryCapture(metrics) ? metrics : metrics.telemetry;
+      if (!params.signal?.aborted && isTelemetryCapture(capture)) params.onTelemetry?.(capture);
+      return metrics;
+    }),
+    getJson<IncidentRecord[] | { incidents?: IncidentRecord[]; totals?: IncidentTotals }>("/incidents"),
   ]);
 
   const rawIncidents = Array.isArray(incidentsResp)
@@ -349,6 +356,12 @@ export async function fetchLiveOperatorSnapshot(params: {
     : Array.isArray(incidentsResp.incidents)
       ? incidentsResp.incidents
       : [];
+
+  const totals = Array.isArray(incidentsResp) ? null : incidentsResp.totals;
+  const incidentTotals = totals && Number.isSafeInteger(totals.total_incidents) && totals.total_incidents >= 0
+    && Number.isSafeInteger(totals.bedrock_calls_today) && totals.bedrock_calls_today >= 0
+    && typeof totals.incident_counted_at === "string" && typeof totals.bedrock_date_utc === "string"
+    ? totals : null;
 
   const telemetry = isTelemetryCapture(metrics)
     ? metrics
@@ -397,6 +410,7 @@ export async function fetchLiveOperatorSnapshot(params: {
     watcher,
     currentIncident,
     activeMitigation,
+    incidentTotals,
     workload,
     evaluations: rawIncidents.map((inc) => ({
       record_key: inc.incident_id,

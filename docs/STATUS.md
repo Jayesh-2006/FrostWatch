@@ -1,6 +1,23 @@
 # Frostwatch implementation status
 
-Last live mitigation demonstration: 18 December 2026; live scenario support deployment and bounded traffic verification: 19 December 2026. `FrostwatchPhase1` is `UPDATE_COMPLETE` in Sydney (`ap-southeast-2`). The storefront remains at zero fault delay, degraded mode off, configuration version 9 and no active mitigation. Both `EnableLiveApply` and `EnableSimulationFault` remain `false` across the stack and deployed Lambda environment variables.
+Last live mitigation demonstration: 18 December 2026; live scenario support deployment and bounded traffic verification: 19 December 2026. `FrostwatchPhase1` is `UPDATE_COMPLETE` in Sydney (`ap-southeast-2`). On 20 December the owner authorized enabling live apply for testing. A parameter-only stack update using the deployed template succeeded after renewing AWS login. `EnableLiveApply=true`, `EnableScheduledBedrock=true` and `EnableSimulationFault=false` were confirmed. The operator, responder and simulator Lambda configurations report successful updates and live apply enabled. No mitigation execution was tested during this deployment.
+
+## Final presentation observation — 20 December 2026
+
+The authenticated hosted dashboard showed 229 requests in a settled 60-second window, 138 failed logins, a healthy 15-second Watcher, a frozen five-minute baseline and a high-severity Bot Flood incident. The latest provisional preview showed incoming application and WAF records. The Analyst recommended Observe Only, so no approval or mitigation was executed. This browser observation establishes live detection and visibility, but the exact deployed source revision was not independently matched.
+
+## Dashboard responsiveness and Watcher evidence - local implementation, 20 December 2026
+
+- Live Sydney diagnostics found healthy scheduled Watcher activity with zero baseline minutes at 12:22 UTC after a long idle interval. Recent incident records from 08:24-08:26 UTC did contain detection and Bedrock findings, with roughly 68-69 seconds from observation end to incident creation. A bounded historical log sample of 230 records per source showed median ingestion lag of 4.852 seconds for application logs and 15.075 seconds for WAF logs (sample maxima 9.013 and 23.036 seconds). Recent five-hour Lambda metrics showed mean durations of 351 ms for the operator and 1,419 ms for Watcher. These were read-only diagnostics.
+- Added a separate provisional recent-arrival preview and provisional chart minutes, updated by existing polls as real logs arrive. Settled summary/history windows and their coverage checks remain independent. A preview read failure does not discard settled data. Established live connections render telemetry as soon as the metrics response arrives without waiting for incident history.
+- Watcher cold start retains nonoverlapping, populated, quality-checked historical candidates across sparse healthy traffic until five mutually consistent minutes are available. Allowed OPTIONS requests without app invocations no longer invalidate baseline joins; unmatched application requests and malformed/truncated evidence still fail closed. Partial log arrivals cannot establish a drop as the sole anomaly. Expired baseline minutes remain invalid.
+- Pending detections expose signals and eligibility time as soon as they are reserved. The 60-second settlement, complete mitigation evidence, Bedrock call budget, deduplication, policy, approval and rollback gates remain. Settled specific hypotheses may replace a provisional signal when the same observation independently meets the detector thresholds. Fixed Analyst evidence now explicitly identifies the existing numerical validation prerequisites, addressing repeated unsupported dependency-slowdown submissions without relaxing validation.
+- Local engine, sparse warm-up/preflight/flood, separated preview and stale-Watcher, model prerequisite checks and dashboard build passed. The revised frontend, backend and model prompt have not been tested against live traffic or deployed.
+
+## Dashboard incident totals - local implementation, 20 December 2026
+
+- The authenticated incident API still returns up to twenty recent rows and now includes a retained incident count across all index pages, excluding expired entries, plus the current UTC-day attempted model-call ledger. The count refreshes when the newest incident changes or after thirty seconds to limit reads during dashboard polling. The dashboard labels retained counts, displayed rows and daily Bedrock calls independently; older APIs without totals display unavailable values.
+- The local paginated-count, cache-refresh, model-ledger and API-envelope checks passed. Backend and dashboard deployment remain pending.
 
 ## Watcher incident deduplication - local implementation, 20 December 2026
 

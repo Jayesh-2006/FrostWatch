@@ -167,7 +167,8 @@ def operator_request(event, workload, journal, *, actor, live_apply, origin=None
                           "watcher": watcher_health(journal), "current_incident": current,
                           "active_mitigation": mitigation}
             elif resource == "/incidents":
-                result = {"incidents": journal.recent()}
+                incidents = journal.recent()
+                result = {"incidents": incidents, "totals": journal.totals(incidents)}
             elif resource == "/incidents/{incidentId}":
                 result = {"incident": journal.load(str(UUID(incident_id)))["incident"]}
             else:

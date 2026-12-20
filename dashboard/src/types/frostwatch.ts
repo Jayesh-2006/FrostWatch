@@ -170,11 +170,22 @@ export interface WatcherStatus {
   baseline_window_minutes?: number | null;
   baseline_minutes_collected?: number | null;
   baseline_frozen?: boolean | null;
+  baseline_ready?: boolean;
+  pending_investigations?: { observation_end: string; signals: string[]; hypotheses: string[]; eligible_at: string }[];
   last_run_at?: string | null;
   last_success_at?: string | null;
   last_decision?: WatcherDecision | "worker_busy" | "stale_schedule" | string | null;
   last_error?: string | null;
   consecutive_failures?: number | null;
+  cooldown_until?: string | null;
+  cooldown_expires_at?: string | null;
+}
+
+export interface IncidentTotals {
+  total_incidents: number;
+  incident_counted_at: string;
+  bedrock_calls_today: number;
+  bedrock_date_utc: string;
 }
 
 export interface CurrentIncidentSummary {
@@ -260,11 +271,33 @@ export interface TelemetrySummary extends RouteMetricsSummary {
   coverage: TelemetryCoverage;
 }
 
+export interface LiveTelemetryPreview {
+  window: TimeWindow;
+  app_requests: number | null;
+  waf_requests: number | null;
+  newest_app_at: string | null;
+  newest_waf_at: string | null;
+  minutes: (Pick<TelemetryMinute, "start" | "end"> & {
+    app_requests: number | null;
+    waf_allowed: number | null;
+    waf_terminated: number | null;
+    waf_blocked: number | null;
+    app_p95_ms: number | null;
+    dependency_p95_ms: number | null;
+    app_4xx: number | null;
+    app_5xx: number | null;
+    login_failures: number | null;
+    cart_added: number | null;
+    checkout_completed: number | null;
+  })[];
+}
+
 export interface TelemetryCapture {
   window?: TimeWindow;
   freshness?: TelemetryFreshness | null;
   summary: TelemetrySummary;
   minutes: TelemetryMinute[];
+  live_preview?: LiveTelemetryPreview | null;
   records_written?: number;
 }
 
@@ -499,9 +532,9 @@ export interface IncidentRecord {
   workload_id: string;
   opened_at: string;
   observation_window: TimeWindow;
+  latest_observation?: { window: TimeWindow; signals: string[]; hypotheses: string[]; settled: boolean };
   baseline_window: TimeWindow;
   baseline_minutes?: TimeWindow[];
-  latest_observation?: { window: TimeWindow; signals: string[]; hypotheses: string[]; settled: boolean };
   state: IncidentState;
   watcher_signals: string[];
   initial_hypotheses: string[];
