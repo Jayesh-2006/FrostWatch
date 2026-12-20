@@ -1,5 +1,5 @@
 import type {
-  SimulationMode,
+  SimulationIntensity,
   SimulationRun,
   SimulationScenario,
   SimulationStatus,
@@ -12,6 +12,7 @@ export interface SimulationScenarioSpec {
   label: string;
   shortDescription: string;
   supportsLive: boolean;
+  supportsOffline?: boolean;
   liveGated?: boolean;
   maxRequests: number;
   maxRps: number;
@@ -25,7 +26,7 @@ export const SIMULATION_SCENARIOS: readonly SimulationScenarioSpec[] = [
     id: "normal",
     label: "Normal Traffic",
     shortDescription:
-      "Steady healthy catalog and health reads used to establish or verify baseline behavior.",
+      "Diverse shopper journeys with browsing, login and cart activity to establish a baseline.",
     supportsLive: true,
     maxRequests: 60,
     maxRps: 2,
@@ -37,7 +38,7 @@ export const SIMULATION_SCENARIOS: readonly SimulationScenarioSpec[] = [
     id: "flash",
     label: "Genuine Traffic Surge",
     shortDescription:
-      "Higher-rate browsing surge simulating legitimate shoppers (flash-sale control).",
+      "Rising rate across a larger shopper population exploring the catalog.",
     supportsLive: true,
     maxRequests: 100,
     maxRps: 4,
@@ -63,7 +64,7 @@ export const SIMULATION_SCENARIOS: readonly SimulationScenarioSpec[] = [
     id: "flood",
     label: "Bot Flood",
     shortDescription:
-      "Repeated login-abuse bursts simulating credential stuffing / bot flood traffic.",
+      "Concentrated automated login and catalog requests alongside shopper traffic.",
     supportsLive: true,
     maxRequests: 100,
     maxRps: 4,
@@ -86,6 +87,42 @@ export const SIMULATION_SCENARIOS: readonly SimulationScenarioSpec[] = [
       "Live repeated catalog reads or offline fixture. All hosted traffic uses the worker's network source.",
   },
   {
+    id: "login_abuse",
+    label: "Login Abuse",
+    shortDescription: "Repeated invalid username attempts alongside ordinary shopper requests.",
+    supportsLive: true,
+    supportsOffline: false,
+    maxRequests: 0,
+    maxRps: 0,
+    defaultRequests: 0,
+    defaultRps: 0,
+    evidenceNote: "Expected login failures are counted separately from unexpected errors.",
+  },
+  {
+    id: "checkout_abuse",
+    label: "Checkout Abuse",
+    shortDescription: "Repeated invalid checkout quantities with fixture authentication and ordinary shoppers.",
+    supportsLive: true,
+    supportsOffline: false,
+    maxRequests: 0,
+    maxRps: 0,
+    defaultRequests: 0,
+    defaultRps: 0,
+    evidenceNote: "Invalid checkout attempts cannot create orders. There is no dedicated Watcher hypothesis.",
+  },
+  {
+    id: "burst",
+    label: "Periodic Bursts",
+    shortDescription: "Alternating 20-second busy periods and 10-second quiet periods.",
+    supportsLive: true,
+    supportsOffline: false,
+    maxRequests: 0,
+    maxRps: 0,
+    defaultRequests: 0,
+    defaultRps: 0,
+    evidenceNote: "Short bursts may remain below Watcher persistence requirements.",
+  },
+  {
     id: "mixed",
     label: "Mixed Incident",
     shortDescription:
@@ -104,14 +141,27 @@ const SCENARIO_MAP = new Map<string, SimulationScenarioSpec>(
   SIMULATION_SCENARIOS.map((spec) => [spec.id, spec])
 );
 
+export const SIMULATION_INTENSITIES: Record<SimulationIntensity, { rps: number; concurrency: number }> = {
+  moderate: { rps: 1, concurrency: 4 },
+  high: { rps: 2, concurrency: 8 },
+  severe: { rps: 3, concurrency: 12 },
+  extreme: { rps: 4, concurrency: 16 },
+};
+
+export function simulationStatusLabel(status: string): string {
+  return status === "QUEUED" ? "STARTING" : status;
+}
+
 export const ACTIVE_SIMULATION_STATUSES = new Set<string>([
   "QUEUED",
+  "STARTING",
   "RUNNING",
   "STOPPING",
 ]);
 
 export const BLOCKING_SIMULATION_STATUSES = new Set<string>([
   "QUEUED",
+  "STARTING",
   "RUNNING",
   "STOPPING",
   "NEEDS_REVIEW",
@@ -119,6 +169,7 @@ export const BLOCKING_SIMULATION_STATUSES = new Set<string>([
 
 export const STOPPABLE_SIMULATION_STATUSES = new Set<string>([
   "QUEUED",
+  "STARTING",
   "RUNNING",
 ]);
 
@@ -160,17 +211,29 @@ export function getEffectiveLimits(
 }
 
 export function validateStartSimulationInput(
-  req: {
-    scenario: SimulationScenario;
-    mode: SimulationMode;
-    requests: number;
-    rps: number;
-  },
+  req: StartSimulationRequest,
   workload: Pick<WorkloadConfig, "max_live_requests" | "max_live_rps">
 ): { valid: true; payload: StartSimulationRequest } | { valid: false; reason: string } {
   const spec = SCENARIO_MAP.get(req.scenario);
   if (!spec) {
     return { valid: false, reason: "Unsupported simulation scenario." };
+  }
+  if ("intensity" in req) {
+    const profile = SIMULATION_INTENSITIES[req.intensity];
+    if (req.mode !== "live" || !spec.supportsLive || !profile) {
+      return { valid: false, reason: "Select a supported live scenario and intensity." };
+    }
+    const maxDuration = Math.min(360, Math.floor((workload.max_live_requests ?? 1440) / profile.rps));
+    if (!Number.isInteger(req.duration_seconds) || req.duration_seconds < 30 || req.duration_seconds > maxDuration) {
+      return { valid: false, reason: `Duration must be a whole number between 30 and ${maxDuration} seconds.` };
+    }
+    if (profile.rps > (workload.max_live_rps ?? 4)) {
+      return { valid: false, reason: "Intensity exceeds the workload rate limit." };
+    }
+    return { valid: true, payload: req };
+  }
+  if (spec.supportsOffline === false) {
+    return { valid: false, reason: `${spec.label} requires a live duration-based run.` };
   }
   if (req.mode === "live" && !spec.supportsLive) {
     return {
@@ -205,6 +268,7 @@ export function validateStartSimulationInput(
 export function simulationStatusClasses(status: SimulationStatus | string): string {
   switch (status) {
     case "QUEUED":
+    case "STARTING":
       return "border-sky-200 bg-sky-50 text-sky-900";
     case "RUNNING":
       return "border-teal-300 bg-teal-50 text-teal-900";
@@ -230,7 +294,10 @@ export function formatSimulationError(code: string | null | undefined): string {
     case "worker_timeout":
       return "Simulation worker exceeded its execution deadline (worker_timeout).";
     case "queue_expired":
-      return "Queued run expired before a worker picked it up (queue_expired).";
+    case "dispatch_expired":
+      return "The run expired before the worker could start.";
+    case "dispatch_failed":
+      return "The simulator worker could not be invoked.";
     case "fault_restoration_failed":
       return "Failed to restore catalog fault configuration to 0 ms (fault_restoration_failed). Manual review required.";
     case "simulation_failed":

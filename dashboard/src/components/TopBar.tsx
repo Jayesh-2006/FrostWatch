@@ -18,7 +18,12 @@ import type {
   OperatorPermissionRole,
 } from "../types/frostwatch";
 import type { AppRoute } from "../services/cognitoAuth";
-import { formatRemainingUntil, formatUtcTime } from "../utils/formatters";
+import {
+  type DerivedFreshness,
+  formatAgeSeconds,
+  formatRemainingUntil,
+  formatUtcTime,
+} from "../utils/formatters";
 
 export type TelemetryPreset = "foundation" | "demo";
 export type FixtureDataset = "sandbox_eval" | "mock_lifecycle" | "baseline_eval";
@@ -38,6 +43,8 @@ interface TopBarProps {
   operatorRole: OperatorPermissionRole | null;
   liveApplyEnabled: boolean | null;
   livePolling: boolean;
+  pollIntervalMs: number;
+  freshness: DerivedFreshness | null;
   pauseBusy: boolean;
   paused: boolean | null;
   onSelectDataset: (dataset: FixtureDataset) => void;
@@ -96,6 +103,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   operatorRole,
   liveApplyEnabled,
   livePolling,
+  pollIntervalMs,
+  freshness,
   pauseBusy,
   paused,
   onSelectDataset,
@@ -175,6 +184,30 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Lock className="h-3 w-3" />
               {liveApplyEnabled ? "LIVE APPLY: ENABLED" : "LIVE APPLY: DISABLED"}
             </span>
+          )}
+
+          {liveApiConnected && !sessionExpired && activeRoute === "/" && (
+            <>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold tracking-wide ${
+                  freshness?.status === "fresh"
+                    ? "border-emerald-400/40 bg-emerald-950/50 text-emerald-200"
+                    : freshness?.status === "delayed"
+                      ? "border-amber-400/40 bg-amber-950/60 text-amber-200"
+                      : "border-rose-400/40 bg-rose-950/60 text-rose-200"
+                }`}
+                title={freshness?.detail || "Polling interval and telemetry freshness"}
+              >
+                <span>POLL {Math.round(pollIntervalMs / 1000)}s</span>
+                <span>·</span>
+                <span>{freshness?.label ?? "UNKNOWN"}</span>
+              </span>
+              {freshness?.observationDelaySeconds != null && (
+                <span className="font-mono text-[10px] text-slate-400" title="Time from observation window end to collection">
+                  OBS DELAY {formatAgeSeconds(freshness.observationDelaySeconds)}
+                </span>
+              )}
+            </>
           )}
         </div>
 

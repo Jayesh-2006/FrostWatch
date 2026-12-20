@@ -3,7 +3,7 @@ from aws_cdk import (
     ArnFormat, Aws, CfnCondition, CfnOutput, CfnParameter, Duration, Fn, RemovalPolicy,
     aws_amplify as amplify, aws_apigateway as api, aws_cognito as cognito, aws_dynamodb as dynamodb,
     aws_events as events, aws_events_targets as event_targets, aws_iam as iam,
-    aws_lambda as lambda_, aws_stepfunctions as sfn,
+    aws_lambda as lambda_, aws_logs as logs, aws_logs_destinations as log_destinations, aws_stepfunctions as sfn,
 )
 
 from infrastructure.settings import PREFIX
@@ -47,6 +47,25 @@ def workflow_definition(worker):
         "Wait": {"Type": "Wait", "Seconds": 15, "Next": "Advance"},
         "Done": {"Type": "Succeed"},
     }}
+
+
+def watcher_schedule_definition(watcher):
+    """Four independently paced calls per minute; the journal lease prevents overlap."""
+    branches = []
+    for offset in (0, 15, 30, 45):
+        evaluate = f"Evaluate at {offset}s"
+        fail = f"Failed evaluation at {offset}s"
+        wait = f"Wait {offset}s"
+        task = {"Type": "Task", "Resource": f"arn:{Aws.PARTITION}:states:::lambda:invoke",
+                "Parameters": {"FunctionName": watcher.function_arn, "Payload": {"time.$": "$.time", "offset": offset}},
+                "OutputPath": "$.Payload", "End": True,
+                "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.failure", "Next": fail}]}
+        states = {evaluate: task, fail: {"Type": "Fail", "ErrorPath": "$.failure.Error", "CausePath": "$.failure.Cause"}}
+        if offset:
+            states[wait] = {"Type": "Wait", "Seconds": offset, "Next": evaluate}
+        branches.append({"StartAt": wait if offset else evaluate, "States": states})
+    return {"StartAt": "Quarter-minute evaluations", "TimeoutSeconds": 140,
+            "States": {"Quarter-minute evaluations": {"Type": "Parallel", "Branches": branches, "End": True}}}
 
 
 def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, stage_arn, acl, app_logs, waf_logs, app_mode):
@@ -127,6 +146,7 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
 
     operator, operator_role = function("Operator", "infrastructure.operator_api.handler",
                                        {**common, "OPERATOR_ORIGIN": selected_origin,
+                                        "TELEMETRY_TABLE": telemetry_table.table_name,
                                         "SIMULATION_FAULT_ENABLED": fault.value_as_string,
                                         "OPERATOR_CLIENT_ID": login_client.user_pool_client_id,
                                         "OPERATOR_ISSUER": issuer}, 256, 8)
@@ -137,16 +157,31 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
                                     {**runtime, "WORKFLOW_ARN": workflow_arn}, 512, 55)
     simulator, simulator_role = function("Simulator", "infrastructure.simulation_api.worker",
         {**common, "WORKLOAD_URL": rest.url, "WORKLOAD_APP_MODE": app_mode, "CONFIG_TABLE": config_table.table_name,
-         "SIMULATION_FAULT_ENABLED": fault.value_as_string}, 256, 300)
+         "SIMULATION_FAULT_ENABLED": fault.value_as_string}, 256, 420)
+    operator.add_environment("SIMULATOR_NAME", simulator.function_name)
+    policy(operator_role, ["lambda:InvokeFunction"], [simulator.function_arn])
+    ingest, ingest_role = function("TelemetryIngest", "infrastructure.live_telemetry.ingest",
+                                    {"TELEMETRY_TABLE": telemetry_table.table_name, "WORKLOAD_ACCOUNT": Aws.ACCOUNT_ID,
+                                     "WORKLOAD_ACL": acl.attr_arn, "WORKLOAD_API_ID": rest.rest_api_id,
+                                     "APP_LOG_GROUP": app_logs.log_group_name, "WAF_LOG_GROUP": waf_logs.log_group_name}, 256, 30)
+    policy(ingest_role, ["dynamodb:BatchWriteItem"], [telemetry_table.table_arn])
+    logs.SubscriptionFilter(stack, "AppTelemetrySubscription", log_group=app_logs,
+                                                destination=log_destinations.LambdaDestination(ingest),
+                                                filter_pattern=logs.FilterPattern.literal('{ $.event_type = "request" }'))
+    logs.SubscriptionFilter(stack, "WafTelemetrySubscription", log_group=waf_logs,
+                                                destination=log_destinations.LambdaDestination(ingest),
+                                                filter_pattern=logs.FilterPattern.all_events())
     policy(operator_role, ["dynamodb:GetItem", "dynamodb:PutItem"], [journal.table_arn])
+    policy(operator_role, ["dynamodb:Query"], [telemetry_table.table_arn])
     policy(operator_role, ["dynamodb:UpdateItem"], [journal.table_arn], conditions={
         "ForAllValues:StringEquals": {"dynamodb:Attributes": ["workload_id", "record_key", "simulation_id",
-            "status", "updated_at", "fault_restored"]},
+            "status", "updated_at", "fault_restored", "error", "stop_reason"]},
         "StringEqualsIfExists": {"dynamodb:ReturnValues": ["NONE", "UPDATED_NEW"]}})
     policy(simulator_role, ["dynamodb:GetItem"], [journal.table_arn])
     policy(simulator_role, ["dynamodb:UpdateItem"], [journal.table_arn], conditions={
         "ForAllValues:StringEquals": {"dynamodb:Attributes": ["workload_id", "record_key", "simulation_id",
-            "status", "updated_at", "deadline", "completed_requests", "statuses", "fault_restored", "error"]},
+            "status", "updated_at", "deadline", "started_at", "attempted_requests", "completed_requests",
+            "failed_requests", "elapsed_seconds", "elapsed_ms", "statuses", "fault_restored", "error", "stop_reason"]},
         "StringEqualsIfExists": {"dynamodb:ReturnValues": ["NONE", "UPDATED_NEW"]}})
     policy(simulator_role, ["dynamodb:GetItem"], [config_table.table_arn])
     policy(simulator_role, ["dynamodb:UpdateItem"], [config_table.table_arn], conditions={
@@ -188,7 +223,28 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
                                 state_machine_name=execution_name, state_machine_type="STANDARD",
                                 definition=workflow_definition(worker))
 
-    for name, target in (("Watch", watcher), ("Cleanup", worker), ("Simulation", simulator)):
+    scheduler_name = f"{PREFIX}-watch-schedule"
+    scheduler_role = iam.Role(stack, "WatcherScheduleRole", path="/frostwatch/",
+                              assumed_by=iam.ServicePrincipal("states.amazonaws.com", conditions={
+                                  "StringEquals": {"aws:SourceAccount": Aws.ACCOUNT_ID}}))
+    policy(scheduler_role, ["lambda:InvokeFunction"], [watcher.function_arn])
+    scheduler_logs = stack.log_group("WatcherScheduleLogs", f"/aws/vendedlogs/states/{scheduler_name}")
+    policy(scheduler_role, ["logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery",
+                            "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:PutResourcePolicy",
+                            "logs:DescribeResourcePolicies", "logs:DescribeLogGroups"], ["*"])
+    scheduler = sfn.CfnStateMachine(stack, "WatcherScheduleWorkflow", role_arn=scheduler_role.role_arn,
+                                    state_machine_name=scheduler_name, state_machine_type="EXPRESS",
+                                    definition=watcher_schedule_definition(watcher),
+                                    logging_configuration=sfn.CfnStateMachine.LoggingConfigurationProperty(
+                                        level="ERROR", include_execution_data=True, destinations=[
+                                            sfn.CfnStateMachine.LogDestinationProperty(
+                                                cloud_watch_logs_log_group=sfn.CfnStateMachine.CloudWatchLogsLogGroupProperty(
+                                                    log_group_arn=scheduler_logs.log_group_arn))]))
+    scheduler.node.add_dependency(scheduler_role.node.find_child("DefaultPolicy"))
+    scheduled_workflow = sfn.StateMachine.from_state_machine_arn(stack, "WatcherScheduleTarget", scheduler.attr_arn)
+    watch_rule = events.Rule(stack, "WatchSchedule", schedule=events.Schedule.rate(Duration.minutes(1)))
+    watch_rule.add_target(event_targets.SfnStateMachine(scheduled_workflow, max_event_age=Duration.minutes(1), retry_attempts=0))
+    for name, target in (("Cleanup", worker), ("Simulation", simulator)):
         rule = events.Rule(stack, name + "Schedule", schedule=events.Schedule.rate(Duration.minutes(1)))
         rule.add_target(event_targets.LambdaFunction(target, max_event_age=Duration.minutes(1), retry_attempts=0))
         lambda_.EventInvokeConfig(stack, name + "Invocation", function=target,
@@ -196,8 +252,8 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
 
     operator_api = api.RestApi(stack, "OperatorApi", rest_api_name=f"{PREFIX}-operator",
                                endpoint_types=[api.EndpointType.REGIONAL], cloud_watch_role=False,
-                               deploy_options=api.StageOptions(stage_name="operator", throttling_rate_limit=5,
-                                                               throttling_burst_limit=10))
+                               deploy_options=api.StageOptions(stage_name="operator", throttling_rate_limit=10,
+                                                               throttling_burst_limit=20))
     authorizer = api.CognitoUserPoolsAuthorizer(stack, "OperatorAuthorizer", cognito_user_pools=[pool])
     integration = api.LambdaIntegration(operator, allow_test_invoke=False)
     for route, verb in (
@@ -214,8 +270,11 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
         if resource.node.try_find_child("OPTIONS") is None:
             resource.add_method("OPTIONS", integration)
     for status in ("DEFAULT_4XX", "DEFAULT_5XX", "UNAUTHORIZED", "ACCESS_DENIED", "THROTTLED"):
+        headers = {"Access-Control-Allow-Origin": "'" + selected_origin + "'"}
+        if status == "THROTTLED":
+            headers.update({"Retry-After": "'3'", "Access-Control-Expose-Headers": "'Retry-After'"})
         operator_api.add_gateway_response(status, type=api.ResponseType.of(status),
-                                          response_headers={"Access-Control-Allow-Origin": "'" + selected_origin + "'"},
+                                          response_headers=headers,
                                           templates={"application/json": '{"error":"gateway_error","message":$context.error.messageString}'})
 
     outputs = {"OperatorApiUrl": operator_api.url, "OperatorUserPoolId": pool.user_pool_id,
@@ -224,7 +283,8 @@ def add_operator(stack, *, bucket, config_table, telemetry_table, app, rest, sta
                "OperatorTokenUrl": domain.base_url() + "/oauth2/token",
                "OperatorOriginUrl": selected_origin, "OperatorRedirectUrl": selected_callback,
                "IncidentJournalName": journal.table_name, "ResponseWorkflowArn": state.attr_arn,
-               "WatcherName": watcher.function_name, "ResponderName": worker.function_name}
+               "WatcherName": watcher.function_name, "ResponderName": worker.function_name,
+               "WatcherScheduleWorkflowArn": scheduler.attr_arn, "TelemetryIngestName": ingest.function_name}
     for output, value in outputs.items():
         CfnOutput(stack, output, value=value, condition=enabled)
     for construct in stack.node.children:

@@ -9,7 +9,7 @@ from aws_cdk import (
     aws_lambda as lambda_, aws_logs as logs, aws_s3 as s3, aws_wafv2 as waf,
 )
 
-from infrastructure.settings import PREFIX, REGION, STACK_NAME, STAGE, TAGS
+from infrastructure.settings import PERMANENT_PATH_RULE, PERMANENT_RATE_RULE, PREFIX, REGION, STACK_NAME, STAGE, TAGS
 from infrastructure.operator_stack import add_operator
 
 
@@ -118,6 +118,21 @@ class Foundation(Stack):
                            "x-dev-control-token", "x-request-id")
         acl = waf.CfnWebACL(
             self, "WebAcl", name=PREFIX, scope="REGIONAL", default_action={"allow": {}},
+            rules=[waf.CfnWebACL.RuleProperty(
+                name=PERMANENT_RATE_RULE, priority=0, action={"count": {}},
+                statement=waf.CfnWebACL.StatementProperty(rate_based_statement=waf.CfnWebACL.RateBasedStatementProperty(
+                    aggregate_key_type="IP", limit=1000, evaluation_window_sec=60)),
+                visibility_config=waf.CfnWebACL.VisibilityConfigProperty(
+                    cloud_watch_metrics_enabled=True, metric_name=PERMANENT_RATE_RULE, sampled_requests_enabled=False),
+            ), waf.CfnWebACL.RuleProperty(
+                name=PERMANENT_PATH_RULE, priority=1, action={"count": {}},
+                statement=waf.CfnWebACL.StatementProperty(byte_match_statement=waf.CfnWebACL.ByteMatchStatementProperty(
+                    field_to_match=waf.CfnWebACL.FieldToMatchProperty(uri_path={}), positional_constraint="CONTAINS",
+                    search_string="../", text_transformations=[waf.CfnWebACL.TextTransformationProperty(
+                        priority=0, type="URL_DECODE")])),
+                visibility_config=waf.CfnWebACL.VisibilityConfigProperty(
+                    cloud_watch_metrics_enabled=True, metric_name=PERMANENT_PATH_RULE, sampled_requests_enabled=False),
+            )],
             visibility_config=visibility, data_protection_config=waf.CfnWebACL.DataProtectionConfigProperty(
                 data_protections=[
                     waf.CfnWebACL.DataProtectProperty(action="SUBSTITUTION", field=waf.CfnWebACL.FieldToProtectProperty(

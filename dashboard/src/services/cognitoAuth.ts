@@ -6,6 +6,7 @@ import type {
 
 const PENDING_PKCE_KEY = "frostwatch.cognito.pkce.pending";
 const PKCE_TTL_MS = 10 * 60 * 1000;
+export const MIN_OPERATOR_POLL_MS = 3000;
 export const COGNITO_SCOPES = "openid aws.cognito.signin.user.admin";
 
 export interface DecodedAccessClaims {
@@ -265,7 +266,7 @@ export async function beginCognitoPkceRedirect(params: {
     state,
     apiBaseUrl: params.apiBaseUrl.trim(),
     workloadId: params.workloadId.trim() || "frosty-finds",
-    pollIntervalMs: Math.max(30000, params.pollIntervalMs),
+    pollIntervalMs: Math.max(MIN_OPERATOR_POLL_MS, params.pollIntervalMs),
     cognito: normalizedCognito,
     returnPath: normalizeAppRoute(params.returnPath),
     createdAtMs: Date.now(),
@@ -388,7 +389,7 @@ export async function completeCognitoCallbackIfPresent(params: {
     pendingConfig: {
       apiBaseUrl: pending.apiBaseUrl,
       workloadId: pending.workloadId,
-      pollIntervalMs: Math.max(30000, pending.pollIntervalMs),
+      pollIntervalMs: Math.max(MIN_OPERATOR_POLL_MS, pending.pollIntervalMs),
       cognito: pending.cognito,
     },
   };

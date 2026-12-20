@@ -33,7 +33,7 @@ class Logs:
     def __init__(self, app, waf):
         self.groups = {"app": app, "waf": waf}
 
-    def filter_log_events(self, logGroupName, startTime, endTime, limit, nextToken="0"):
+    def filter_log_events(self, logGroupName, startTime, endTime, limit, nextToken="0", filterPattern=None):
         rows = self.groups[logGroupName]
         offset = int(nextToken)
         events = [{"message": json.dumps(row), "ingestionTime": endTime} for row in rows[offset:offset + limit]]
@@ -175,10 +175,13 @@ def check_replay(workload, end):
     runtime.workload = workload
     runtime.journal = Mock()
     runtime.journal.read.return_value = {}
+    runtime.journal.active_incidents.return_value = []
     runtime.evidence = Mock(wraps=collector(app, waf))
     runtime.evidence.measure = Mock(return_value=object())
     runtime.model_available = Mock(return_value=False)
-    runtime.targets = {"waf_rate_limit": Mock(binding="fixture-binding")}
+    waf_target = Mock(binding="fixture-binding")
+    waf_target._read.return_value = ({"Rules": []}, "fixture-lock-token")
+    runtime.targets = {"waf_rate_limit": waf_target}
     runtime.response = Mock()
     runtime.response.prepare.return_value = {"state": "PENDING_APPROVAL"}
 
@@ -187,15 +190,25 @@ def check_replay(workload, end):
         incident["proposed_actions"].reverse()
         return incident
 
-    scheduled = end + MINUTE
+    scheduled = end
     with patch.object(operator_runtime, "clock", return_value=scheduled + timedelta(seconds=5)), \
             patch.object(operator_runtime, "build_incident", side_effect=reordered_incident), \
             patch.dict("os.environ", {"TELEMETRY_TABLE": "fixture"}):
-        assert runtime.investigate({"time": scheduled.isoformat()}) == "PENDING_APPROVAL"
-    assert runtime.response.prepare.call_args.args[1] == selected
+        assert runtime.investigate({"time": scheduled.isoformat(), "offset": 0}) == "anomaly"
+    runtime.response.prepare.assert_not_called()
+    queued_state = runtime.journal.put.call_args.args[1]
     assert runtime.journal.put.call_args.args[0] == "watcher_state"
     assert runtime.journal.put.call_args.args[2] == "attribute_not_exists(window_end) OR window_end < :end"
-    print("Scheduled runtime used the ranked selection with reversed drafts and conditionally stored Watcher state.")
+    assert len(json.loads(queued_state["document"])["pending_investigations"]) == 1
+
+    settled_time = scheduled + MINUTE
+    runtime.journal.read.side_effect = lambda key: queued_state if key == "watcher_state" else {}
+    with patch.object(operator_runtime, "clock", return_value=settled_time + timedelta(seconds=5)), \
+            patch.object(operator_runtime, "build_incident", side_effect=reordered_incident), \
+            patch.dict("os.environ", {"TELEMETRY_TABLE": "fixture"}):
+        runtime.investigate({"time": settled_time.isoformat(), "offset": 0})
+    assert runtime.response.prepare.call_args.args[1] == selected
+    print("Scheduled runtime queued provisional anomaly, settled after 60s, and used ranked selection with reversed drafts.")
 
 
 def check_scope(workload):

@@ -27,9 +27,9 @@ class Window:
     def __post_init__(self):
         seconds = (self.end - self.start).total_seconds()
         if (self.start.utcoffset() != timedelta(0) or self.end.utcoffset() != timedelta(0)
-                or any(value.second or value.microsecond for value in (self.start, self.end))
-                or not 60 <= seconds <= 900):
-            raise ValueError("Use a UTC window of 1–15 whole minutes.")
+                or any(value.microsecond for value in (self.start, self.end))
+                or not 60 <= seconds <= 900 or seconds % 60):
+            raise ValueError("Use a UTC window of 1–15 minutes with second-precision bounds.")
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,9 @@ class RequestEvent:
     edge_time: datetime | None = None
     edge_rate_key: str | None = None
     rate_scope: str | None = None  # transient; empty string means evaluated, outside the rule
+    terminating_rule: str | None = None
+    counted_rules: tuple[str, ...] = ()
+    path_pattern: str | None = None
 
 
 @dataclass(frozen=True)
@@ -156,11 +159,22 @@ def normalize_waf(record: dict, workload: Workload, stage: str = "",
             replay_key = hmac.digest(replay_secret, ip_address(http["clientIp"]).packed, "sha256").hex()
         except ValueError:
             pass
+    def rule_id(value):
+        return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) else None
+
+    counts = record.get("nonTerminatingMatchingRules", [])
+    counted = tuple(sorted({name for item in counts if isinstance(item, dict) and item.get("action") == "COUNT"
+                            if (name := rule_id(item.get("ruleId"))) })) if isinstance(counts, list) else ()
+    group = workload.route_group(path)
+    template = workload.routes.get(group, "unknown")
+    if group == "catalog" and path != template and path.startswith(template + "/"):
+        template += "/{id}"
     return RequestEvent(
         workload.workload_id, request_id, datetime.fromtimestamp(raw_stamp / 1000, timezone.utc),
-        workload.route_group(path), method_name(http.get("httpMethod")), "waf",
+        group, method_name(http.get("httpMethod")), "waf",
         gateway_request_id=request_id, waf_disposition=action, edge_rate_key=replay_key,
         rate_scope=matched_rate_scope(workload, method, uri, stage) if replay_secret else None,
+        terminating_rule=rule_id(record.get("terminatingRuleId")), counted_rules=counted, path_pattern=template,
     )
 
 
@@ -200,8 +214,13 @@ def summarize(app: list[RequestEvent], edge: list[RequestEvent]) -> dict:
                                 if len(gaps) >= 7 and median(gaps) <= 6)
     failures = sum(count for code, count in status.items() if code >= 500)
     app_errors = sum(count for code, count in status.items() if code >= 400)
+    success = sum(count for code, count in status.items() if 200 <= code < 300)
     return {
         "app_requests": len(app), "app_4xx": app_errors - failures, "app_5xx": failures,
+        "app_success": success, "app_success_rate": success / len(app) if app else None,
+        "app_4xx_rate": (app_errors - failures) / len(app) if app else None,
+        "app_5xx_rate": failures / len(app) if app else None,
+        "app_p50_ms": median(latency) if latency else None,
         "app_error_rate": round(failures / len(app), 6) if app else None,
         "app_p95_ms": percentile95(latency), "app_latency_n": len(latency),
         "dependency_p95_ms": percentile95(dependency), "dependency_latency_n": len(dependency),
@@ -218,6 +237,7 @@ def summarize(app: list[RequestEvent], edge: list[RequestEvent]) -> dict:
         "top_app_client_requests": max(clients.values(), default=0),
         "top_two_app_client_requests": sum(count for _, count in clients.most_common(2)),
         "waf_requests": len(edge), "waf_allowed": dispositions["ALLOW"],
+        "waf_blocked": dispositions["BLOCK"],
         "waf_terminated": len(edge) - dispositions["ALLOW"],
     }
 
@@ -234,7 +254,9 @@ def replay_history_error(evidence: Evidence) -> str | None:
             or (coverage.get("source") == "owned_cloudwatch"
                 and coverage.get("waf", {}).get("truncated") is not False)):
         return "source_completeness_unavailable"
-    counts = Counter(row.timestamp.replace(second=0, microsecond=0) for row in evidence.replay)
+    start = datetime.fromisoformat(evidence.minutes[0]["start"])
+    counts = Counter(start + timedelta(minutes=(row.timestamp - start).total_seconds() // 60)
+                     for row in evidence.replay)
     expected = {datetime.fromisoformat(minute["start"]): minute["observed_requests"] for minute in evidence.minutes}
     if (len(evidence.replay) > 2 * MAX_LOG_ROWS
             or len(evidence.replay) != evidence.summary["observed_requests"]
@@ -278,17 +300,21 @@ def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
     app = [replace(row, waf_disposition=edges[key].waf_disposition,
                    edge_time=edges[key].timestamp,
                    edge_rate_key=edges[key].edge_rate_key if row.route_group == edges[key].route_group else None,
-                   rate_scope=edges[key].rate_scope)
+                   rate_scope=edges[key].rate_scope,
+                   path_pattern=edges[key].path_pattern if row.route_group == edges[key].route_group else None)
            if (key := row.gateway_request_id or row.request_id) in edges else row for row in app]
     edge_only = [row for row in edge if row.waf_disposition != "ALLOW" and row.gateway_request_id not in linked]
     # Allowed edge records do not prove that the application received the request.
     population = app + edge_only
     by_minute = defaultdict(list)
     edge_minute = defaultdict(list)
+    def bucket(stamp):
+        return window.start + timedelta(minutes=(stamp - window.start).total_seconds() // 60)
+
     for row in population:
-        by_minute[row.timestamp.replace(second=0, microsecond=0)].append(row)
+        by_minute[bucket(row.timestamp)].append(row)
     for row in edge:
-        edge_minute[row.timestamp.replace(second=0, microsecond=0)].append(row)
+        edge_minute[bucket(row.timestamp)].append(row)
 
     samples, minutes = {}, []
     each = window.start
@@ -313,6 +339,8 @@ def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
             "start": each.isoformat(), "end": (each + timedelta(minutes=1)).isoformat(),
             **summarize(minute_app, minute_edge),
             "observed_requests": len(rows), "sample_n": len(samples[each]),
+            "app_without_waf_match": sum(row.waf_disposition is None for row in minute_app),
+            "waf_unjoined_allows": sum(row.waf_disposition == "ALLOW" and row.gateway_request_id not in linked for row in minute_edge),
             "routes": route_metrics,
         })
         each += timedelta(minutes=1)
@@ -321,9 +349,27 @@ def aggregate(window: Window, workload: Workload, app_rows: list[RequestEvent],
                                    and len(waf_rows) <= MAX_LOG_ROWS
                                    and not any(coverage.get(source, {}).get(key) for source in ("app", "waf")
                                                for key in ("truncated", "malformed"))) else None
+    seconds = int((window.end - window.start).total_seconds())
+    incoming = len(app) + len(edge) - len(linked)
+    route_metrics = {group: summarize([row for row in app if row.route_group == group],
+                                      [row for row in edge if row.route_group == group])
+                     for group in sorted({row.route_group for row in app + edge})}
+    def endpoint(row):
+        return row.route_group, row.method, row.path_pattern or workload.routes.get(row.route_group, "unknown")
+
+    endpoints = []
+    for group, method, template in sorted({endpoint(row) for row in app + edge}):
+        metrics = summarize([row for row in app if endpoint(row) == (group, method, template)],
+                            [row for row in edge if endpoint(row) == (group, method, template)])
+        endpoints.append({"route_group": group, "method": method, "path_pattern": template,
+                          **{key: metrics[key] for key in ("app_requests", "waf_requests", "waf_allowed", "waf_blocked",
+                              "app_success", "app_4xx", "app_5xx", "app_p95_ms")}})
     evidence = Evidence({
         "window_start": window.start.isoformat(), "window_end": window.end.isoformat(),
         **summarize(app, edge), "observed_requests": len(population),
+        "window_seconds": seconds, "total_incoming_requests": incoming,
+        "request_rate_rps": incoming / seconds, "app_request_rate_rps": len(app) / seconds,
+        "waf_request_rate_rps": len(edge) / seconds, "routes": route_metrics, "endpoint_breakdown": endpoints,
         "sample_n": sum(len(rows) for rows in samples.values()),
         "coverage": {**coverage, "joined_app_waf": sum(row.waf_disposition is not None for row in app),
                      "app_without_waf_match": sum(row.waf_disposition is None for row in app),

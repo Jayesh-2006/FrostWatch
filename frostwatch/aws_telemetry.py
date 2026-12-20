@@ -47,6 +47,10 @@ class CloudWatchEvidence:
               replay_secret: bytes | None = None, *, owned_rule: str | None = None):
         params = {"logGroupName": log_group, "startTime": int(window.start.timestamp() * 1000),
                   "endTime": int(window.end.timestamp() * 1000), "limit": 500}
+        # Lambda platform START/END/REPORT and diagnostic lines are not request
+        # evidence. Filter them at source so they cannot exhaust the request cap.
+        if source == "app":
+            params["filterPattern"] = '{ $.event_type = "request" }'
         rows = []
         read = malformed = ignored = 0
         owned_blocks = set()
@@ -129,6 +133,9 @@ def persist(dynamodb, table_name: str, workload: Workload, evidence: Evidence) -
     coverage = evidence.summary["coverage"]
     if coverage["app"]["truncated"] or coverage["waf"]["truncated"]:
         raise ValueError("A source reached its read cap. Query a smaller window before persisting it.")
+    if any(datetime.fromisoformat(minute["start"]).second or datetime.fromisoformat(minute["start"]).microsecond
+           for minute in evidence.minutes):
+        raise ValueError("Historical persistence requires whole-minute buckets.")
     serializer = TypeSerializer()
     stored = []
     now = datetime.now(timezone.utc).timestamp()

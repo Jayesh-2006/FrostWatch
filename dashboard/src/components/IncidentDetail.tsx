@@ -10,6 +10,7 @@ import {
   GitCommitHorizontal,
   History,
   Info,
+  Loader2,
   Lock,
   RotateCcw,
   ShieldAlert,
@@ -53,7 +54,9 @@ interface IncidentDetailProps {
   workloadPaused: boolean | null;
   sessionExpired: boolean;
   decisionBusy: boolean;
+  decisionPendingAction?: "approve" | "reject" | null;
   decisionError: string | null;
+  decisionNotice?: string | null;
   onOperatorDecision: (
     incidentId: string,
     proposalDigest: string,
@@ -274,7 +277,9 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   workloadPaused,
   sessionExpired,
   decisionBusy,
+  decisionPendingAction = null,
   decisionError,
+  decisionNotice = null,
   onOperatorDecision,
 }) => {
   const [activeBlockId, setActiveBlockId] = useState<string>("traffic");
@@ -344,6 +349,10 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   const isLiveMode = entry.provenance === "live_api";
   const isOperator = operatorRole === "operator";
   const remainingApproval = formatRemainingUntil(inc.approval?.expires_at, nowMs);
+  const digestConsistent =
+    !inc.policy?.proposal_digest ||
+    !inc.approval?.proposal_digest ||
+    inc.policy.proposal_digest === inc.approval.proposal_digest;
   const baseDecisionEligible =
     isLiveMode &&
     !sessionExpired &&
@@ -352,6 +361,7 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
     inc.state === "PENDING_APPROVAL" &&
     inc.approval?.status === "pending" &&
     Boolean(inc.approval?.proposal_digest) &&
+    digestConsistent &&
     !remainingApproval.expired;
 
   const canApproveLive =
@@ -377,15 +387,18 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   } else if (inc.state !== "PENDING_APPROVAL" || inc.approval?.status !== "pending") {
     decisionRestrictionNote =
       "Decision buttons activate only for PENDING_APPROVAL incidents with an unexpired pending digest.";
+  } else if (!digestConsistent) {
+    decisionRestrictionNote =
+      "Digest mismatch between policy evaluation and approval record — controls locked (fail closed).";
   } else if (remainingApproval.expired) {
     decisionRestrictionNote =
       "Approval window has elapsed; refresh live state to confirm expiry.";
   } else if (liveApplyEnabled !== true) {
     decisionRestrictionNote =
-      "Approve disabled: backend reports live_apply_enabled=false (409 live_apply_disabled). Operators may still reject pending candidates.";
+      "Approve disabled: backend reports live_apply_enabled=false (409 live_apply_disabled). Operators may still reject pending candidates (zero writes).";
   } else if (workloadPaused === true) {
     decisionRestrictionNote =
-      "Approve disabled while workload pause is active (409 workload_paused).";
+      "Approve disabled while workload pause is active (409 workload_paused). Operators may still reject pending candidates (zero writes).";
   } else {
     decisionRestrictionNote =
       "Sends { proposal_digest } to POST /incidents/{id}/approve or /reject with Bearer access token.";
@@ -405,66 +418,95 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
 
   const lifecycleSteps = [
     {
-      key: "DETECTED",
-      label: "Detected (Watcher)",
+      key: "INVESTIGATION",
+      label: "Investigation",
       status: "completed" as const,
-      detail: `${inc.watcher_signals.length} signal(s): ${inc.watcher_signals.join(", ") || "none"}`,
+      detail: `${inc.watcher_signals.length} signal(s) · ${
+        inc.analysis_source === "bedrock"
+          ? `Bedrock (${inc.model_usage.model_calls} calls)`
+          : `Rules fallback${inc.analysis_error ? ` (${inc.analysis_error})` : ""}`
+      }`,
+      time: formatUtcTime(inc.opened_at),
+    },
+    {
+      key: "SAFETY_EVAL",
+      label: "Safety Evaluation",
+      status:
+        inc.policy || (inc.sandbox_results ?? []).length > 0
+          ? ("completed" as const)
+          : inc.state === "OBSERVED"
+            ? ("completed" as const)
+            : ("upcoming" as const),
+      detail: inc.policy
+        ? `sandbox=${(inc.sandbox_results ?? []).length} · cedar=${inc.policy.decision}${
+            inc.policy.reasons.length ? ` (${inc.policy.reasons.join(", ")})` : ""
+          }`
+        : `${inc.proposed_actions.length} candidate(s) · ${(inc.sandbox_results ?? []).length} sandbox check(s)`,
       time: formatUtcTime(inc.observation_window.end),
     },
     {
-      key: "INVESTIGATING",
-      label: "Investigated (Analyst)",
-      status: "completed" as const,
-      detail:
-        inc.analysis_source === "bedrock"
-          ? `Bedrock (${inc.model_usage.model_id || "model"}) · ${inc.model_usage.model_calls} calls`
-          : `Rules fallback${inc.analysis_error ? ` (${inc.analysis_error})` : ""}`,
-      time: formatUtcTime(inc.opened_at),
-    },
-    {
-      key: inc.state === "OBSERVED" ? "OBSERVED" : "PLANNED",
-      label: inc.state === "OBSERVED" ? "Observed (No Change)" : "Planned & Sandboxed",
-      status: "completed" as const,
-      detail: `${inc.proposed_actions.length} candidate(s) · ${(inc.sandbox_results ?? []).length} sandbox check(s)`,
-      time: formatUtcTime(inc.opened_at),
-    },
-    {
-      key: "POLICY_APPROVAL",
-      label: "Policy & Approval",
-      status: inc.policy || inc.approval ? ("completed" as const) : ("upcoming" as const),
+      key: "APPROVAL",
+      label: "Approval",
+      status: inc.approval
+        ? inc.approval.status === "pending"
+          ? ("active" as const)
+          : ("completed" as const)
+        : ("upcoming" as const),
       detail: inc.approval
-        ? `policy=${inc.policy?.decision ?? "—"} · approval=${inc.approval.status}`
-        : inc.policy
-          ? `policy=${inc.policy.decision} (${inc.policy.reasons.join(", ") || "ok"})`
-          : "Awaiting response preparation",
+        ? `status=${inc.approval.status}${
+            inc.approval.decided_by ? ` · by ${inc.approval.decided_by.slice(0, 10)}…` : ""
+          }`
+        : inc.state === "OBSERVED"
+          ? "Not required (observe only)"
+          : "Awaiting operator decision",
       time: inc.approval?.decided_at
         ? formatUtcTime(inc.approval.decided_at)
         : inc.approval?.expires_at
           ? `exp ${formatUtcTime(inc.approval.expires_at).slice(11, 20)}`
-          : "Pending",
-    },
-    {
-      key: "EXECUTION_VERIFY",
-      label: "Apply & Verification",
-      status: inc.execution || inc.verification ? ("completed" as const) : ("upcoming" as const),
-      detail: inc.verification
-        ? `exec=${inc.execution?.status ?? "—"} · verif=${inc.verification.status}`
-        : inc.execution
-          ? `exec=${inc.execution.status}`
-          : "Not executed",
-      time: inc.verification?.verified_at
-        ? formatUtcTime(inc.verification.verified_at)
-        : inc.execution?.applied_actions?.[0]?.applied_at
-          ? formatUtcTime(inc.execution.applied_actions[0].applied_at)
           : "—",
     },
     {
-      key: inc.state === "NEEDS_REVIEW" ? "NEEDS_REVIEW" : "OUTCOME",
-      label: inc.rollback ? "Rollback / Final State" : "Final Outcome",
-      status:
-        ["RESOLVED", "ROLLED_BACK", "REJECTED", "EXPIRED", "NEEDS_REVIEW", "FAILED"].includes(
-          inc.state
-        ) || Boolean(inc.rollback)
+      key: "MITIGATION",
+      label: "Mitigation",
+      status: inc.execution
+        ? inc.state === "APPLYING"
+          ? ("active" as const)
+          : ("completed" as const)
+        : ("upcoming" as const),
+      detail: inc.execution
+        ? `exec=${inc.execution.status} · snapshot=${String(
+            inc.execution.rollback_snapshot_available
+          )}`
+        : "Zero mitigation writes",
+      time: inc.execution?.applied_actions?.[0]?.applied_at
+        ? formatUtcTime(inc.execution.applied_actions[0].applied_at)
+        : "—",
+    },
+    {
+      key: "VERIFICATION",
+      label: "Verification",
+      status: inc.verification
+        ? inc.state === "VERIFYING" || inc.verification.status === "waiting"
+          ? ("active" as const)
+          : ("completed" as const)
+        : ("upcoming" as const),
+      detail: inc.verification
+        ? `status=${inc.verification.status}${
+            inc.verification.summary ? ` · ${inc.verification.summary}` : ""
+          }`
+        : "Awaiting post-apply window",
+      time: inc.verification?.verified_at
+        ? formatUtcTime(inc.verification.verified_at)
+        : "—",
+    },
+    {
+      key: inc.state === "NEEDS_REVIEW" ? "NEEDS_REVIEW" : "ROLLBACK",
+      label: inc.state === "NEEDS_REVIEW" ? "Rollback (Review)" : "Rollback",
+      status: inc.rollback
+        ? inc.rollback.status === "pending"
+          ? ("active" as const)
+          : ("completed" as const)
+        : inc.state === "ROLLED_BACK"
           ? ("completed" as const)
           : ("upcoming" as const),
       detail: inc.rollback
@@ -835,8 +877,20 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
               </div>
 
               {decisionError && (
-                <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                <div
+                  role="alert"
+                  className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                >
                   {decisionError}
+                </div>
+              )}
+
+              {decisionNotice && !decisionError && (
+                <div
+                  role="status"
+                  className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+                >
+                  {decisionNotice}
                 </div>
               )}
 
@@ -855,8 +909,14 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                     }
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                   >
-                    {!canApproveLive && <Lock className="h-3.5 w-3.5" />}
-                    {decisionBusy ? "Submitting..." : "Approve Exact Action"}
+                    {decisionBusy && decisionPendingAction === "approve" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      !canApproveLive && <Lock className="h-3.5 w-3.5" />
+                    )}
+                    {decisionBusy && decisionPendingAction === "approve"
+                      ? "Approving..."
+                      : "Approve Exact Action"}
                   </button>
                   <button
                     type="button"
@@ -871,8 +931,12 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                     }
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
                   >
-                    {!canRejectLive && <Lock className="h-3.5 w-3.5" />}
-                    Reject
+                    {decisionBusy && decisionPendingAction === "reject" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      !canRejectLive && <Lock className="h-3.5 w-3.5" />
+                    )}
+                    {decisionBusy && decisionPendingAction === "reject" ? "Rejecting..." : "Reject"}
                   </button>
                 </div>
 
@@ -1417,9 +1481,11 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
               className={`relative rounded-md border p-3 ${
                 step.key === "NEEDS_REVIEW"
                   ? "border-red-300 bg-red-50"
-                  : step.status === "completed"
-                    ? "border-emerald-200 bg-emerald-50/40"
-                    : "border-dashed border-slate-300 bg-slate-50/50"
+                  : step.status === "active"
+                    ? "border-amber-300 bg-amber-50/60"
+                    : step.status === "completed"
+                      ? "border-emerald-200 bg-emerald-50/40"
+                      : "border-dashed border-slate-300 bg-slate-50/50"
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -1428,6 +1494,8 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
                 </span>
                 {step.key === "NEEDS_REVIEW" ? (
                   <AlertTriangle className="h-3.5 w-3.5 text-red-700" />
+                ) : step.status === "active" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" />
                 ) : step.status === "completed" ? (
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
                 ) : (

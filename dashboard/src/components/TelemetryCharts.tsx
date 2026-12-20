@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { BarChart3, GitCompareArrows } from "lucide-react";
+import { BarChart3, GitCompareArrows, Shield } from "lucide-react";
 import type {
   DataProvenance,
   IncidentRecord,
@@ -21,8 +21,10 @@ import type {
 } from "../types/frostwatch";
 import {
   formatMs,
+  formatNumber,
   formatPercent,
   formatUtcMinute,
+  formatUtcTime,
   labelIncidentType,
 } from "../utils/formatters";
 
@@ -39,9 +41,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
   selectedScenario,
   provenance,
 }) => {
-  const [chartView, setChartView] = useState<"window" | "incident">(
-    telemetry ? "window" : "incident"
-  );
+  const [chartView, setChartView] = useState<"window" | "incident">("window");
   const activeView =
     chartView === "incident" && !selectedIncident && telemetry
       ? "window"
@@ -49,28 +49,57 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         ? "incident"
         : chartView;
 
-  const minuteSeries = (telemetry?.minutes ?? []).map((m) => ({
-    minute: formatUtcMinute(m.start),
-    app_requests: m.app_requests,
-    waf_allowed: m.waf_allowed,
-    waf_terminated: m.waf_terminated,
-    app_p95_ms: m.app_p95_ms,
-    dependency_p95_ms: m.dependency_p95_ms,
-    error_rate_pct: m.app_error_rate !== null ? Number((m.app_error_rate * 100).toFixed(2)) : 0,
-    app_4xx: m.app_4xx,
-    app_5xx: m.app_5xx,
-    login_failures: m.login_failures,
-    cart_added: m.cart_added,
-    checkout_completed: m.checkout_completed,
-  }));
+  const minuteSeries = useMemo(() => {
+    const minutes = [...(telemetry?.minutes ?? [])].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    return minutes.flatMap((m, index) => {
+      const point = {
+        minute: formatUtcMinute(m.start),
+        app_requests: m.app_requests,
+        waf_allowed: m.waf_allowed,
+        waf_terminated: typeof m.waf_blocked === "number" ? m.waf_blocked : m.waf_terminated,
+        app_p95_ms: m.app_p95_ms,
+        dependency_p95_ms: m.dependency_p95_ms,
+        app_4xx: m.app_4xx,
+        app_5xx: m.app_5xx,
+        login_failures: m.login_failures,
+        cart_added: m.cart_added,
+        checkout_completed: m.checkout_completed,
+      };
+      const precedingEnd = index > 0 ? Date.parse(minutes[index - 1].end) : NaN;
+      return Date.parse(m.start) > precedingEnd
+        ? [{ minute: formatUtcMinute(minutes[index - 1].end) }, point]
+        : [point];
+    });
+  }, [telemetry?.minutes]);
 
-  const routeTotals = React.useMemo(() => {
+  const routeTotals = useMemo(() => {
+    const endpointRows = telemetry?.summary?.endpoint_breakdown;
+    if (Array.isArray(endpointRows) && endpointRows.length > 0) {
+      return endpointRows.map((row) => ({
+        key: `${row.method}:${row.path_pattern}`,
+        route: `${row.method} ${row.path_pattern} (${row.route_group})`,
+        waf_requests: row.waf_requests,
+        waf_allowed: row.waf_allowed,
+        waf_blocked: row.waf_blocked,
+        app_requests: row.app_requests,
+        app_success: row.app_success,
+        errors: row.app_4xx + row.app_5xx,
+        max_app_p95_ms: row.app_p95_ms,
+        max_dep_p95_ms: null as number | null,
+        conversions: null as number | null,
+      }));
+    }
+
     const agg: Record<
       string,
       {
+        key: string;
         route: string;
         app_requests: number;
         waf_requests: number;
+        waf_allowed: number;
+        waf_blocked: number;
+        app_success: number;
         max_app_p95_ms: number | null;
         max_dep_p95_ms: number | null;
         errors: number;
@@ -80,9 +109,13 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
     for (const m of telemetry?.minutes ?? []) {
       for (const [route, stats] of Object.entries(m.routes ?? {})) {
         const cur = agg[route] ?? {
+          key: route,
           route,
           app_requests: 0,
           waf_requests: 0,
+          waf_allowed: 0,
+          waf_blocked: 0,
+          app_success: 0,
           max_app_p95_ms: null,
           max_dep_p95_ms: null,
           errors: 0,
@@ -90,6 +123,13 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
         };
         cur.app_requests += stats.app_requests;
         cur.waf_requests += stats.waf_requests;
+        cur.waf_allowed += stats.waf_allowed;
+        cur.waf_blocked +=
+          typeof stats.waf_blocked === "number" ? stats.waf_blocked : stats.waf_terminated;
+        cur.app_success +=
+          typeof stats.app_success === "number"
+            ? stats.app_success
+            : Math.max(0, stats.app_requests - stats.app_4xx - stats.app_5xx);
         cur.errors += stats.app_4xx + stats.app_5xx;
         cur.conversions += stats.cart_added + stats.checkout_completed;
         if (stats.app_p95_ms !== null) {
@@ -106,26 +146,33 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
       }
     }
     return Object.values(agg).sort((a, b) => b.waf_requests - a.waf_requests);
-  }, [telemetry]);
+  }, [telemetry?.minutes, telemetry?.summary?.endpoint_breakdown]);
 
-  const incidentBlockChart = (selectedIncident?.evidence ?? []).map((b) => ({
-    block: b.id,
-    current_reqs: b.metrics.current.requests,
-    baseline_reqs: b.metrics.baseline.requests ?? 0,
-    current_p95_ms: b.metrics.current.app_p95_ms ?? 0,
-    baseline_p95_ms: b.metrics.baseline.app_p95_ms ?? 0,
-    current_dep_ms: b.metrics.current.dependency_p95_ms ?? 0,
-    current_login_fail_pct:
-      b.metrics.current.login_failure_rate !== null
-        ? Number((b.metrics.current.login_failure_rate * 100).toFixed(1))
-        : 0,
-    current_5xx_pct:
-      b.metrics.current.error_5xx_rate !== null
-        ? Number((b.metrics.current.error_5xx_rate * 100).toFixed(1))
-        : 0,
-  }));
+  const incidentBlockChart = useMemo(
+    () =>
+      (selectedIncident?.evidence ?? []).map((b) => ({
+        block: b.id,
+        current_reqs: b.metrics.current.requests,
+        baseline_reqs: b.metrics.baseline.requests ?? 0,
+        current_p95_ms: b.metrics.current.app_p95_ms ?? 0,
+        baseline_p95_ms: b.metrics.baseline.app_p95_ms ?? 0,
+        current_dep_ms: b.metrics.current.dependency_p95_ms ?? 0,
+        current_login_fail_pct:
+          b.metrics.current.login_failure_rate !== null
+            ? Number((b.metrics.current.login_failure_rate * 100).toFixed(1))
+            : 0,
+        current_5xx_pct:
+          b.metrics.current.error_5xx_rate !== null
+            ? Number((b.metrics.current.error_5xx_rate * 100).toFixed(1))
+            : 0,
+      })),
+    [selectedIncident?.evidence]
+  );
 
   const isLiveApi = provenance === "live_api";
+  const animateCharts = !isLiveApi;
+  const wafRules = telemetry?.summary?.waf_rules ?? null;
+  const hasEndpointBreakdown = Boolean(telemetry?.summary?.endpoint_breakdown?.length);
 
   return (
     <section
@@ -166,7 +213,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Telemetry Window ({minuteSeries.length}m)
+            Telemetry Window ({telemetry?.minutes.length ?? 0}m)
           </button>
           <button
             type="button"
@@ -186,16 +233,27 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
 
       {activeView === "window" && telemetry ? (
         <div className="space-y-4 p-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            {/* Chart 1: Traffic & WAF Edge Requests */}
-            <div className="rounded-md border border-slate-200 bg-slate-50/40 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-slate-800">
-                  Request Traffic &amp; Edge Actions
-                </h3>
+          {isLiveApi && (
+            <p className="text-[11px] text-slate-500">
+              {minuteSeries.length ? "Settled one-minute aggregates · gaps indicate unavailable history." : "Awaiting settled historical aggregates. Current observations appear in the overview."}
+            </p>
+          )}
+          {/* Separated WAF Edge vs Application Time-Series Charts */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Chart 1: WAF Edge Traffic (Strictly Edge) */}
+            <div className="rounded-md border border-teal-200/80 bg-teal-50/20 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-teal-800">
+                    WAF EDGE
+                  </span>
+                  <h3 className="text-xs font-semibold text-slate-800">
+                    Allowed vs Blocked Requests
+                  </h3>
+                </div>
                 <span className="font-mono text-[10px] text-slate-500">req / min</span>
               </div>
-              <div className="h-52 w-full">
+              <div className="h-48 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={minuteSeries} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
@@ -216,7 +274,53 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
                       stroke="#0F766E"
                       fill="#CCFBF1"
                       strokeWidth={2}
+                      dot={{ r: 2 }}
+                      connectNulls={false}
+                      isAnimationActive={animateCharts}
                     />
+                    <Area
+                      type="monotone"
+                      dataKey="waf_terminated"
+                      name="WAF Blocked / Terminated"
+                      stroke="#B91C1C"
+                      fill="#FEE2E2"
+                      strokeWidth={2}
+                      dot={{ r: 2 }}
+                      connectNulls={false}
+                      isAnimationActive={animateCharts}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Chart 2: Application Requests (Strictly Application) */}
+            <div className="rounded-md border border-slate-200 bg-slate-50/40 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-700">
+                    APP
+                  </span>
+                  <h3 className="text-xs font-semibold text-slate-800">
+                    Application Requests
+                  </h3>
+                </div>
+                <span className="font-mono text-[10px] text-slate-500">req / min</span>
+              </div>
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={minuteSeries} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="minute" tick={{ fontSize: 10, fill: "#64748B" }} />
+                    <YAxis tick={{ fontSize: 10, fill: "#64748B" }} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{
+                        fontSize: "11px",
+                        borderRadius: "6px",
+                        borderColor: "#CBD5E1",
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: "11px" }} />
                     <Area
                       type="monotone"
                       dataKey="app_requests"
@@ -224,29 +328,29 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
                       stroke="#1E293B"
                       fill="#E2E8F0"
                       strokeWidth={2}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="waf_terminated"
-                      name="WAF Blocked"
-                      stroke="#B91C1C"
-                      fill="#FEE2E2"
-                      strokeWidth={2}
+                      dot={{ r: 2 }}
+                      connectNulls={false}
+                      isAnimationActive={animateCharts}
                     />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* Chart 2: Application & Dependency p95 Latency */}
+            {/* Chart 3: Application & Dependency p95 Latency */}
             <div className="rounded-md border border-slate-200 bg-slate-50/40 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-slate-800">
-                  Application &amp; Dependency Latency (p95)
-                </h3>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-700">
+                    APP
+                  </span>
+                  <h3 className="text-xs font-semibold text-slate-800">
+                    Application &amp; Dependency Latency (p95)
+                  </h3>
+                </div>
                 <span className="font-mono text-[10px] text-slate-500">ms (null = no obs)</span>
               </div>
-              <div className="h-52 w-full">
+              <div className="h-48 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={minuteSeries} margin={{ top: 6, right: 8, left: -10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
@@ -271,6 +375,7 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
                       strokeWidth={2}
                       dot={{ r: 3 }}
                       connectNulls={false}
+                      isAnimationActive={animateCharts}
                     />
                     <Line
                       type="monotone"
@@ -280,21 +385,27 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
                       strokeWidth={2}
                       dot={{ r: 3 }}
                       connectNulls={false}
+                      isAnimationActive={animateCharts}
                     />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* Chart 3: Error Rate & Auth/Business Outcomes */}
+            {/* Chart 4: Errors, Auth Failures & Business Funnel */}
             <div className="rounded-md border border-slate-200 bg-slate-50/40 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-slate-800">
-                  Errors, Auth Failures &amp; Funnel Activity
-                </h3>
-                <span className="font-mono text-[10px] text-slate-500">count / %</span>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-700">
+                    APP
+                  </span>
+                  <h3 className="text-xs font-semibold text-slate-800">
+                    Errors, Auth Failures &amp; Funnel Activity
+                  </h3>
+                </div>
+                <span className="font-mono text-[10px] text-slate-500">count</span>
               </div>
-              <div className="h-52 w-full">
+              <div className="h-48 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={minuteSeries} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
@@ -308,46 +419,162 @@ export const TelemetryCharts: React.FC<TelemetryChartsProps> = ({
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: "11px" }} />
-                    <Bar dataKey="app_5xx" name="App 5xx" fill="#DC2626" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="app_4xx" name="App 4xx" fill="#F59E0B" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="login_failures" name="Login Fails" fill="#7C3AED" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="cart_added" name="Cart Adds" fill="#0F766E" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="checkout_completed" name="Checkouts" fill="#0284C7" radius={[2, 2, 0, 0]} />
+                    <Bar dataKey="app_5xx" name="App 5xx" fill="#DC2626" radius={[2, 2, 0, 0]} isAnimationActive={animateCharts} />
+                    <Bar dataKey="app_4xx" name="App 4xx" fill="#F59E0B" radius={[2, 2, 0, 0]} isAnimationActive={animateCharts} />
+                    <Bar dataKey="login_failures" name="Login Fails" fill="#7C3AED" radius={[2, 2, 0, 0]} isAnimationActive={animateCharts} />
+                    <Bar dataKey="cart_added" name="Cart Adds" fill="#0F766E" radius={[2, 2, 0, 0]} isAnimationActive={animateCharts} />
+                    <Bar dataKey="checkout_completed" name="Checkouts" fill="#0284C7" radius={[2, 2, 0, 0]} isAnimationActive={animateCharts} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
           </div>
 
-          {/* Per-Route Breakdown Table */}
+          {/* Permanent vs Dynamic WAF Rule Activity */}
+          <div className="rounded-md border border-teal-200/80 bg-teal-50/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Shield className="h-3.5 w-3.5 text-teal-800" />
+                <h3 className="text-xs font-semibold text-slate-800">
+                  WAF Rule Ownership Breakdown (Permanent Admin vs Dynamic Frostwatch)
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-slate-500">
+                source={wafRules?.source ?? "unavailable on current backend"}
+              </span>
+            </div>
+
+            {wafRules && (wafRules.permanent_rules || wafRules.dynamic_rules) ? (
+              <div className="mt-2.5 grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="rounded border border-slate-200 bg-white p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-800">Permanent Admin Rules</span>
+                    <span className="font-mono text-[10px] text-slate-600">
+                      count={formatNumber(wafRules.permanent_rules?.rule_count)} · matched=
+                      {formatNumber(wafRules.permanent_rules?.matched_requests)} · blocked=
+                      {formatNumber(wafRules.permanent_rules?.blocked_requests)}
+                    </span>
+                  </div>
+                  {wafRules.permanent_rules?.rules?.length ? (
+                    <ul className="mt-1.5 space-y-1 font-mono text-[10px] text-slate-700">
+                      {wafRules.permanent_rules.rules.map((r) => (
+                        <li key={r.rule_id} className="flex justify-between gap-2">
+                          <span className="truncate">{r.rule_id}</span>
+                          <span>
+                            {r.action} ({r.matched_requests})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      No permanent rule matches reported in this window.
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded border border-teal-200 bg-white p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-teal-900">
+                      Temporary Frostwatch Rules
+                    </span>
+                    <span className="font-mono text-[10px] text-teal-800">
+                      count={formatNumber(wafRules.dynamic_rules?.rule_count)} · matched=
+                      {formatNumber(wafRules.dynamic_rules?.matched_requests)} · blocked=
+                      {formatNumber(wafRules.dynamic_rules?.blocked_requests)}
+                    </span>
+                  </div>
+                  {wafRules.dynamic_rules?.rules?.length ? (
+                    <ul className="mt-1.5 space-y-1 font-mono text-[10px] text-slate-700">
+                      {wafRules.dynamic_rules.rules.map((r) => (
+                        <li key={r.rule_id} className="flex flex-wrap justify-between gap-2">
+                          <span className="truncate">
+                            {r.rule_id}
+                            {r.scope ? ` (${r.scope})` : ""}
+                          </span>
+                          <span>
+                            {r.action} ({r.matched_requests})
+                            {r.limit_per_minute ? ` · ${r.limit_per_minute}/m` : ""}
+                            {r.expires_at ? ` · exp ${formatUtcTime(r.expires_at).slice(11, 19)}Z` : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      No temporary Frostwatch mitigation rules active in this window.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-slate-600">
+                Per-rule activity (<span className="font-mono">waf_rules</span>) is not yet
+                reported by this backend. Permanent admin-managed rules are never altered by
+                Frostwatch mitigation or rollback.
+              </p>
+            )}
+          </div>
+
+          {/* Endpoint-wise Traffic Breakdown Table (WAF and App Columns Clearly Separated) */}
           {routeTotals.length > 0 && (
             <div className="overflow-x-auto rounded-md border border-slate-200">
+              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[10px] text-slate-500">
+                <span className="font-semibold uppercase tracking-wider text-slate-600">
+                  {hasEndpointBreakdown
+                    ? "Endpoint-wise Traffic (Current Observation Window)"
+                    : "Endpoint Group Traffic (Aggregated Across Displayed Minutes)"}
+                </span>
+                <span className="font-mono">WAF edge &amp; App columns are independent</span>
+              </div>
               <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
                 <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-3 py-2">Route Group</th>
-                    <th className="px-3 py-2 text-right">App Reqs</th>
-                    <th className="px-3 py-2 text-right">WAF Reqs</th>
-                    <th className="px-3 py-2 text-right">Peak App p95</th>
-                    <th className="px-3 py-2 text-right">Peak Dep p95</th>
+                    <th className="px-3 py-2">Endpoint / Group</th>
+                    <th className="border-l border-teal-100 bg-teal-50/40 px-3 py-2 text-right text-teal-800">
+                      WAF Reqs
+                    </th>
+                    <th className="bg-teal-50/40 px-3 py-2 text-right text-teal-800">
+                      WAF Allow
+                    </th>
+                    <th className="bg-teal-50/40 px-3 py-2 text-right text-teal-800">
+                      WAF Block
+                    </th>
+                    <th className="border-l border-slate-200 px-3 py-2 text-right">App Reqs</th>
+                    <th className="px-3 py-2 text-right">
+                      {hasEndpointBreakdown ? "2xx" : "Non-4xx/5xx"}
+                    </th>
                     <th className="px-3 py-2 text-right">4xx + 5xx</th>
-                    <th className="px-3 py-2 text-right">Cart / Checkout</th>
+                    <th className="px-3 py-2 text-right">App p95</th>
+                    <th className="px-3 py-2 text-right">Dep p95</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white font-mono text-[11px]">
                   {routeTotals.map((row) => (
-                    <tr key={row.route} className="hover:bg-slate-50">
+                    <tr key={row.key} className="hover:bg-slate-50">
                       <td className="px-3 py-2 font-semibold text-slate-800">{row.route}</td>
-                      <td className="px-3 py-2 text-right text-slate-700">{row.app_requests}</td>
-                      <td className="px-3 py-2 text-right text-slate-700">{row.waf_requests}</td>
+                      <td className="border-l border-teal-100 bg-teal-50/15 px-3 py-2 text-right text-slate-700">
+                        {formatNumber(row.waf_requests)}
+                      </td>
+                      <td className="bg-teal-50/15 px-3 py-2 text-right text-emerald-700">
+                        {formatNumber(row.waf_allowed)}
+                      </td>
+                      <td className="bg-teal-50/15 px-3 py-2 text-right text-red-700">
+                        {row.waf_blocked !== null ? formatNumber(row.waf_blocked) : "—"}
+                      </td>
+                      <td className="border-l border-slate-200 px-3 py-2 text-right text-slate-800">
+                        {formatNumber(row.app_requests)}
+                      </td>
+                      <td className="px-3 py-2 text-right text-emerald-700">
+                        {row.app_success !== null ? formatNumber(row.app_success) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right text-slate-700">{formatNumber(row.errors)}</td>
                       <td className="px-3 py-2 text-right text-slate-700">
                         {formatMs(row.max_app_p95_ms)}
                       </td>
                       <td className="px-3 py-2 text-right text-slate-700">
                         {formatMs(row.max_dep_p95_ms)}
                       </td>
-                      <td className="px-3 py-2 text-right text-slate-700">{row.errors}</td>
-                      <td className="px-3 py-2 text-right text-slate-700">{row.conversions}</td>
                     </tr>
                   ))}
                 </tbody>

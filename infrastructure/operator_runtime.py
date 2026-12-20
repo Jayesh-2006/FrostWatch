@@ -15,9 +15,10 @@ from frostwatch.policy import canonical
 from frostwatch.response import Response
 from frostwatch.telemetry import Window
 from frostwatch.verification import PROPAGATION
-from frostwatch.watcher import assess_window
+from frostwatch.watcher import Assessment, assess_window, detect, evidence_blocks
 from frostwatch.workload import Workload
-from infrastructure.mitigation_targets import AWS_CALLS, CachedReads, RegionalRateLimit
+from infrastructure.live_telemetry import INGESTION_BUFFER_SECONDS
+from infrastructure.mitigation_targets import AWS_CALLS, CachedReads, RegionalRateLimit, _json_rule
 from infrastructure.operator_journal import Conflict, DynamoJournal, WEEK
 from infrastructure.settings import STAGE
 from infrastructure.workload_probes import cache_probe, shopper_probes
@@ -25,6 +26,8 @@ from infrastructure.workload_probes import cache_probe, shopper_probes
 
 LOG = logging.getLogger(__name__)
 DAILY_MODEL_CALL_LIMIT = 12
+WATCH_INTERVAL_SECONDS = 15
+EVIDENCE_SETTLE_SECONDS = 60
 RESPONSE_TIME_MARGIN = 25
 
 
@@ -88,49 +91,155 @@ class Runtime:
             return False
         return True
 
+    def refresh_rule_inventory(self):
+        try:
+            acl, _ = self.targets["waf_rate_limit"]._read()
+            now = clock().isoformat()
+            inventory = []
+            for rule in acl.get("Rules", []):
+                ownership = json.loads(self.journal.read("waf-rule#" + rule["Name"]).get("document", "{}"))
+                dynamic = bool(ownership and _json_rule(rule) == ownership.get("rule"))
+                if ownership and not dynamic:
+                    # A drifted rule cannot be attributed to a valid owned snapshot.
+                    continue
+                entry = {"rule_id": rule["Name"], "owner": "frostwatch_dynamic" if dynamic else "admin_permanent",
+                         "action": next(iter(rule.get("Action", {})), "unknown").upper(), "active": True,
+                         "last_seen_at": now}
+                if dynamic:
+                    entry.update(scope=ownership["scope"], limit_per_minute=ownership["limit_per_minute"],
+                                 expires_at=ownership.get("expires_at"))
+                inventory.append(entry)
+            existing = json.loads(self.journal.read("waf_rule_inventory").get("document", "[]"))
+            present = {rule["rule_id"] for rule in inventory}
+            cutoff = (clock() - timedelta(minutes=30)).isoformat()
+            inventory.extend({**rule, "active": False} for rule in existing if rule["rule_id"] not in present
+                             and rule.get("last_seen_at", "") > cutoff)
+            self.journal.set("waf_rule_inventory", {"document": canonical(inventory), "updated_at": now})
+            return True
+        except (BotoCoreError, ClientError, KeyError, ValueError):
+            LOG.warning("WAF inventory temporarily unavailable")
+            return False
+
+    def refresh_historical_telemetry(self, end):
+        """Advance settled-minute checkpoints while holding the Watcher lease."""
+        historical_end = end.replace(second=0, microsecond=0) - timedelta(minutes=1)
+        key = "watcher_aggregation"
+        checkpoints = self.journal.read(key)
+        last_persisted = checkpoints.get("last_persisted_minute_end")
+        last_inventory = checkpoints.get("last_inventory_minute_end")
+        updated = {name: value for name, value in (
+            ("last_persisted_minute_end", last_persisted), ("last_inventory_minute_end", last_inventory)) if value}
+
+        if not last_persisted or last_persisted < historical_end.isoformat():
+            # Catch up a missed minute on a later acquired invocation, bounded
+            # to the historical chart horizon and one minute of logs per tick.
+            earliest = historical_end - timedelta(minutes=self.workload.window_minutes + 1)
+            minute_start = max(datetime.fromisoformat(last_persisted), earliest) if last_persisted else historical_end - timedelta(minutes=1)
+            minute_end = minute_start + timedelta(minutes=1)
+            # Re-read the preceding minute alongside the new minute to
+            # reconcile delivery after the first historical capture.
+            historical = self.evidence.query(Window(minute_start - timedelta(minutes=1), minute_end), self.workload)
+            try:
+                if persist(self.journal.client, os.environ["TELEMETRY_TABLE"], self.workload, historical):
+                    updated["last_persisted_minute_end"] = minute_end.isoformat()
+            except ValueError:
+                LOG.warning("Historical telemetry capture incomplete")
+
+        # Track inventory separately so an incomplete log capture cannot
+        # suppress this refresh, and an inventory failure remains retryable.
+        if not last_inventory or last_inventory < historical_end.isoformat():
+            if self.refresh_rule_inventory():
+                updated["last_inventory_minute_end"] = historical_end.isoformat()
+
+        if (updated.get("last_persisted_minute_end") != last_persisted
+                or updated.get("last_inventory_minute_end") != last_inventory):
+            self.journal.set(key, updated)
+
     def investigate(self, event, *, deadline=None):
         now = clock()
-        scheduled = datetime.fromisoformat(event["time"].replace("Z", "+00:00"))
-        if not timedelta(seconds=-5) <= now - scheduled <= timedelta(seconds=80):
+        scheduled = datetime.fromisoformat(event["time"].replace("Z", "+00:00")) + timedelta(seconds=event.get("offset", 0))
+        if not timedelta(seconds=-5) <= now - scheduled <= timedelta(seconds=40):
             return "stale_schedule"
-        end = scheduled.replace(second=0, microsecond=0) - timedelta(minutes=1)
+        end = scheduled.replace(second=scheduled.second // WATCH_INTERVAL_SECONDS * WATCH_INTERVAL_SECONDS, microsecond=0)
         previous = self.journal.read("watcher_state")
         if previous and end.isoformat() <= previous["window_end"]:
             return "duplicate" if end.isoformat() == previous["window_end"] else "stale"
         window = Window(end - timedelta(minutes=self.workload.window_minutes + 1), end)
         evidence = self.evidence.query(window, self.workload, replay_keys=True)
-        try:
-            written = persist(self.journal.client, os.environ["TELEMETRY_TABLE"], self.workload, evidence)
-        except ValueError:
-            written = 0
-        self.journal.set("telemetry", {"document": canonical({
-            "window": {"start": window.start.isoformat(), "end": end.isoformat()},
-            "summary": evidence.summary, "minutes": evidence.minutes, "records_written": written,
-        })})
-        assessment = assess_window(self.workload, evidence, window,
-                                   json.loads(previous["document"]) if previous else {})
+        self.refresh_historical_telemetry(end)
+        previous_state = json.loads(previous["document"]) if previous else {}
+        assessment = assess_window(self.workload, evidence, window, previous_state,
+                                   cadence_seconds=WATCH_INTERVAL_SECONDS,
+                                   freeze_baseline=bool(self.journal.active_incidents() or previous_state.get("pending_investigations")))
         if assessment.decision in {"duplicate", "stale"}:
             return assessment.decision
-        # The existing watcher lease serializes this update. Also require a
-        # newer window so a stale delivery cannot overwrite the healthy baseline.
+        cutoff = (now - timedelta(minutes=5)).isoformat()
+        pending = [item for item in assessment.state.get("pending_investigations", []) if item["end"] > cutoff]
+        if assessment.decision == "anomaly" and len(pending) < 4:
+            pending = [*pending, {"end": end.isoformat(), "baseline": assessment.baseline,
+                                 "signals": assessment.signals, "hypotheses": assessment.hypotheses,
+                                 "anomaly_streak": assessment.state["anomaly_streak"],
+                                 "signal_streaks": assessment.state["signal_streaks"]}]
+        due = next((item for item in pending if now >= datetime.fromisoformat(item["end"]) + timedelta(seconds=EVIDENCE_SETTLE_SECONDS)), None)
+        # Reserve an exact investigation before inference to avoid duplicate calls.
+        assessment.state["pending_investigations"] = [item for item in pending if item is not due]
+        # The settled dashboard minute lies inside the last two capture buckets.
+        # Their independent, complete empty reads establish idle for that exact
+        # minute without writing synthetic request events or changing detection.
+        capture = evidence.summary["coverage"]
+        recent = evidence.minutes[-2:]
+        idle_end = None
+        if (len(recent) == 2 and datetime.fromisoformat(capture["collected_at"]) >= end
+                and all(capture[source].get("truncated") is False and capture[source].get("malformed") == 0
+                        for source in ("app", "waf"))
+                and all(row["app_requests"] == 0 and row["waf_requests"] == 0 for row in recent)):
+            idle_end = (end - timedelta(seconds=INGESTION_BUFFER_SECONDS)).isoformat()
+        # Direct-log lower bounds for the exact settled dashboard interval.
+        # They can identify subscription gaps even if neither stream reached
+        # DynamoDB yet; they never establish complete mitigation evidence.
+        settled_end = end - timedelta(seconds=INGESTION_BUFFER_SECONDS)
+        settled_start = settled_end - timedelta(minutes=1)
+        direct = {"end": settled_end.isoformat(), "complete": False}
+        if evidence.replay is not None:
+            settled_rows = [row for row in evidence.replay if settled_start <= row.timestamp < settled_end]
+            app_rows = [row for row in settled_rows if row.source == "app"]
+            blocked = [row for row in settled_rows if row.source == "waf" and row.waf_disposition == "BLOCK"]
+            direct = {"end": settled_end.isoformat(), "complete": True,
+                      "app": len(app_rows), "blocked_waf": len(blocked),
+                      "oldest_app_at": min((row.timestamp.isoformat() for row in app_rows), default=None),
+                      "oldest_blocked_at": min((row.timestamp.isoformat() for row in blocked), default=None)}
         try:
             self.journal.write([self.journal.put("watcher_state", {
                 "window_end": end.isoformat(), "document": canonical(assessment.state),
+                "idle_observation_end": idle_end,
+                "settled_direct_observation": direct,
                 "expires_at": int(now.timestamp()) + self.workload.aggregate_ttl_seconds,
             }, "attribute_not_exists(window_end) OR window_end < :end", {":end": end.isoformat()})])
         except Conflict:
             return "duplicate"
-        if assessment.decision != "anomaly":
+        if not due:
             return assessment.decision
+        # Fast detection is provisional; settle the exact observation before
+        # model/sandbox/approval preparation, preserving the existing safety gate.
+        settled_end = datetime.fromisoformat(due["end"])
+        window = Window(settled_end - timedelta(minutes=self.workload.window_minutes + 1), settled_end)
+        evidence = self.evidence.query(window, self.workload, replay_keys=True)
+        if any(evidence.summary["coverage"][source].get(key) for source in ("app", "waf")
+               for key in ("truncated", "malformed")):
+            return "insufficient_evidence"
+        blocks = evidence_blocks([*due["baseline"], evidence.minutes[-1]])
+        signals, hypotheses = detect(blocks, self.workload.detection)
+        if not signals or not set(signals).intersection(due["signals"]):
+            return "insufficient_evidence"
+        settled = Assessment("anomaly", {"anomaly_streak": due["anomaly_streak"], "signal_streaks": due["signal_streaks"]},
+                             blocks, signals, hypotheses, due["baseline"])
         reasoner = None
-        # A traffic drop alone cannot authorize a catalogue action. Keep the
-        # observation, but reserve the daily model budget for actionable signals.
-        if self.model_available(now) and assessment.signals != ["request_drop"]:
+        if self.model_available(now) and settled.signals != ["request_drop"]:
             from frostwatch.bedrock_analyst import AdaptiveBedrockAnalyst, BedrockAnalyst
             strategy = os.environ.get("ANALYST_STRATEGY", "adaptive")
             analyst = {"adaptive": AdaptiveBedrockAnalyst, "fixed": BedrockAnalyst}[strategy]
             reasoner = analyst(self.session, reserve=self.reserve_model_call, deadline=deadline)
-        incident = build_incident(self.workload, evidence, window, assessment, reasoner,
+        incident = build_incident(self.workload, evidence, window, settled, reasoner,
                                   lambda: cache_probe(self.client("lambda"), os.environ["APP_ARN"], self.workload))
         incident["audit_events"] = [{"timestamp": incident["opened_at"], "state": incident["state"],
                                      "actor": "frostwatch", "message": "Scheduled investigation recorded."}]
@@ -138,11 +247,12 @@ class Runtime:
                          if entry["action_id"] == incident["selected_action"]), None)
         if not proposal:
             self.journal.observe(incident)
-            return incident["state"]
-        before = self.evidence.measure(Window(end - timedelta(minutes=1), end), self.workload,
+            return assessment.decision
+        before = self.evidence.measure(Window(settled_end - timedelta(minutes=1), settled_end), self.workload,
                                        scope=proposal["route_group"],
                                        target_binding=self.targets[proposal["type"]].binding)
-        return self.response.prepare(incident, proposal["action_id"], before)["state"]
+        self.response.prepare(incident, proposal["action_id"], before)
+        return assessment.decision
 
     def advance(self, incident_id):
         record = self.journal.load(incident_id)
@@ -234,12 +344,66 @@ class Runtime:
 
 
 def watcher(event, context):
-    runtime = Runtime()
-    with runtime.journal.lease("watcher", 100) as acquired:
-        if not acquired:
-            return {"decision": "worker_busy"}
-        deadline = monotonic() + context.get_remaining_time_in_millis() / 1000 - RESPONSE_TIME_MARGIN
-        return {"decision": runtime.investigate(event, deadline=deadline)}
+    started = clock()
+    journal = DynamoJournal(boto3.client("dynamodb", config=AWS_CALLS), os.environ["JOURNAL_TABLE"],
+                            Workload.load().workload_id)
+    decision, failure = "error", None
+    try:
+        runtime = Runtime()
+        with journal.lease("watcher", 100) as acquired:
+            if not acquired:
+                decision = "worker_busy"
+            else:
+                deadline = monotonic() + context.get_remaining_time_in_millis() / 1000 - RESPONSE_TIME_MARGIN
+                decision = runtime.investigate(event, deadline=deadline)
+    except Exception as error:
+        failure = type(error).__name__
+        LOG.warning("Watcher execution failed: %s", failure)
+    finally:
+        completed = clock().isoformat()
+        run_at = started.isoformat()
+        state = json.loads(journal.read("watcher_state").get("document", "{}"))
+        for _ in range(3):
+            previous = journal.read("watcher_health")
+            revision = int(previous.get("revision", 0))
+            health = json.loads(previous.get("document", "{}"))
+            latest_attempt = run_at >= (health.get("last_run_at") or "")
+            if latest_attempt:
+                health["last_run_at"] = run_at
+            if decision == "worker_busy" and not failure:
+                # Normal contention is a running worker, not an execution
+                # failure. Keep any outstanding error until a real success.
+                if latest_attempt:
+                    health["last_decision"] = decision
+                    if not health.get("last_error"):
+                        health["status"] = "running"
+                health.setdefault("last_error", None)
+                health.setdefault("consecutive_failures", 0)
+            elif run_at >= (health.get("last_completed_run_at") or ""):
+                # A later busy attempt may finish before the acquired worker.
+                # Order substantive outcomes independently of attempted runs.
+                health.update(last_completed_run_at=run_at, last_decision=decision)
+                if failure:
+                    health.update(status="degraded", last_error=failure,
+                                  consecutive_failures=health.get("consecutive_failures", 0) + 1)
+                elif decision == "stale_schedule":
+                    if not health.get("last_error"):
+                        health["status"] = "delayed"
+                else:
+                    health.update(status="healthy", last_error=None, consecutive_failures=0,
+                                  last_success_at=max(health.get("last_success_at") or "", completed))
+            health.update(interval_seconds=WATCH_INTERVAL_SECONDS, observation_window_seconds=60,
+                          baseline_window_minutes=Workload.load().window_minutes,
+                          baseline_minutes_collected=len(state.get("healthy_minutes", [])),
+                          baseline_frozen=bool(state.get("recovering")))
+            try:
+                journal.write([journal.put("watcher_health", {"revision": revision + 1, "document": canonical(health)},
+                                           "revision = :revision" if revision else "attribute_not_exists(record_key)",
+                                           {":revision": revision} if revision else None)])
+                break
+            except Conflict:
+                continue
+    return {"decision": decision}
 
 
 def responder(event, context):

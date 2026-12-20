@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type {
   AuthSession,
+  SimulationIntensity,
   SimulationMode,
   SimulationRun,
   SimulationScenario,
@@ -23,6 +24,7 @@ import type {
 } from "../types/frostwatch";
 import { formatUtcTime } from "../utils/formatters";
 import {
+  SIMULATION_INTENSITIES,
   SIMULATION_SCENARIOS,
   formatSimulationError,
   getEffectiveLimits,
@@ -31,6 +33,7 @@ import {
   isSimulationBlockingStart,
   isSimulationStoppable,
   simulationStatusClasses,
+  simulationStatusLabel,
   validateStartSimulationInput,
 } from "../utils/simulation";
 
@@ -79,6 +82,8 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
 }) => {
   const [mode, setMode] = useState<SimulationMode>("live");
   const [scenario, setScenario] = useState<SimulationScenario>("normal");
+  const [intensity, setIntensity] = useState<SimulationIntensity>("moderate");
+  const [durationInput, setDurationInput] = useState<string>("360");
   const [requestsInput, setRequestsInput] = useState<string>("12");
   const [rpsInput, setRpsInput] = useState<string>("2");
   const [faultClearanceConfirmed, setFaultClearanceConfirmed] = useState<boolean>(false);
@@ -100,6 +105,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
     if (mode === "live" && (!spec.supportsLive || (nextScenario === "slow" && slowLiveHardDisabled))) {
       return;
     }
+    if (mode === "offline" && spec.supportsOffline === false) return;
     setScenario(nextScenario);
     const nextLimits = getEffectiveLimits(nextScenario, workload);
     setRequestsInput(String(Math.min(spec.defaultRequests, nextLimits.maxRequests)));
@@ -112,8 +118,8 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
   const handleSelectMode = (nextMode: SimulationMode) => {
     setMode(nextMode);
     if (
-      nextMode === "live" &&
-      (!selectedSpec.supportsLive || (scenario === "slow" && slowLiveHardDisabled))
+      (nextMode === "live" && (!selectedSpec.supportsLive || (scenario === "slow" && slowLiveHardDisabled))) ||
+      (nextMode === "offline" && selectedSpec.supportsOffline === false)
     ) {
       const fallback = SIMULATION_SCENARIOS[0];
       setScenario(fallback.id);
@@ -142,10 +148,13 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
 
   const parsedRequests = Number(requestsInput);
   const parsedRps = Number(rpsInput);
+  const duration = durationInput.trim() === "" ? NaN : Number(durationInput);
+  const profile = SIMULATION_INTENSITIES[intensity];
+  const maxDuration = Math.min(360, Math.floor((workload.max_live_requests ?? 1440) / profile.rps));
   const validation = useMemo(
     () =>
       validateStartSimulationInput(
-        {
+        mode === "live" ? { scenario, mode, intensity, duration_seconds: duration } : {
           scenario,
           mode,
           requests: requestsInput.trim() === "" ? NaN : parsedRequests,
@@ -153,7 +162,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
         },
         workload
       ),
-    [scenario, mode, requestsInput, parsedRequests, rpsInput, parsedRps, workload]
+    [scenario, mode, intensity, duration, requestsInput, parsedRequests, rpsInput, parsedRps, workload]
   );
 
   const isSlowLive = mode === "live" && scenario === "slow";
@@ -176,7 +185,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
     startDisabledReason =
       simulation.status === "NEEDS_REVIEW"
         ? "Previous slow run is in NEEDS_REVIEW. Resolve and verify catalog fault restoration before starting a new run."
-        : `Simulation ${simulation.simulation_id.slice(0, 8)} is ${simulation.status}. Wait or stop it first.`;
+        : `Simulation ${simulation.simulation_id.slice(0, 8)} is ${simulationStatusLabel(simulation.status)}. Wait or stop it first.`;
   } else if (livePausedBlocked) {
     startDisabledReason =
       "Workload pause is active (409 workload_paused). Resume the workload to send live traffic, or use Offline mode.";
@@ -225,10 +234,12 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
     }
   };
 
-  const progressPct =
-    simulation && simulation.requests > 0
-      ? Math.min(100, Math.round((simulation.completed_requests / simulation.requests) * 100))
-      : 0;
+  const durationRun = Boolean(simulation?.intensity && simulation.intensity !== "custom" && simulation.duration_seconds);
+  const progressPct = simulation
+    ? Math.min(100, Math.round(durationRun
+      ? ((simulation.elapsed_seconds ?? 0) / simulation.duration_seconds!) * 100
+      : simulation.requests > 0 ? (simulation.completed_requests / simulation.requests) * 100 : 0))
+    : 0;
 
   const statusEntries = simulation ? Object.entries(simulation.statuses).sort() : [];
   const isRunLive = simulation?.mode === "live";
@@ -257,7 +268,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
               )}`}
             >
               {activeRun && <Loader2 className="h-3 w-3 animate-spin" />}
-              {simulation.status}
+              {simulationStatusLabel(simulation.status)}
             </span>
           )}
         </div>
@@ -325,7 +336,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                       ? "Offline only"
                       : item.liveGated
                         ? "Live gated"
-                        : "Live + Offline"}
+                        : item.supportsOffline === false ? "Live only" : "Live + Offline"}
                   </span>
                 </div>
                 <p className="mt-1 text-slate-600">{item.shortDescription}</p>
@@ -398,6 +409,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
               {SIMULATION_SCENARIOS.map((item) => {
                 const selected = item.id === scenario;
                 const liveUnsupported = mode === "live" && !item.supportsLive;
+                const offlineUnsupported = mode === "offline" && item.supportsOffline === false;
                 const itemLimits = getEffectiveLimits(item.id, workload);
                 const slowBlocked =
                   mode === "live" && item.id === "slow" && slowLiveHardDisabled;
@@ -406,17 +418,18 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    disabled={liveUnsupported || slowBlocked}
+                    disabled={liveUnsupported || offlineUnsupported || slowBlocked}
                     onClick={() => handleSelectScenario(item.id)}
                     title={
                       liveUnsupported
                         ? "Offline only on this backend (400 offline_only). Switch to Offline Synthetic Fixture mode."
+                        : offlineUnsupported ? "Requires live duration-based execution."
                         : slowBlocked
                           ? "Live slow dependency is disabled because the backend fault gate is closed (simulation_fault_enabled=false or live_apply_enabled=true)."
                           : item.evidenceNote
                     }
                     className={`flex flex-col justify-between rounded-md border p-2.5 text-left transition-colors ${
-                      liveUnsupported || slowBlocked
+                      liveUnsupported || offlineUnsupported || slowBlocked
                         ? "cursor-not-allowed border-slate-200 bg-slate-100/70 opacity-60"
                         : selected
                           ? mode === "live"
@@ -432,6 +445,8 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                           <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-slate-600">
                             Offline only
                           </span>
+                        ) : offlineUnsupported ? (
+                          <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-slate-600">Live only</span>
                         ) : slowBlocked ? (
                           <span className="shrink-0 rounded bg-red-100 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-red-800">
                             Gated off
@@ -457,7 +472,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                       </p>
                     </div>
                     <div className="mt-2 font-mono text-[10px] text-slate-500">
-                      max {itemLimits.maxRequests} req · {itemLimits.maxRps} rps
+                      {mode === "live" ? "30–360s · 1–4 target rps" : offlineUnsupported ? "Live duration run" : `max ${itemLimits.maxRequests} req · ${itemLimits.maxRps} rps`}
                     </div>
                   </button>
                 );
@@ -526,8 +541,31 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
               </div>
             )}
 
-            {/* Request Count / RPS Inputs & Action Buttons */}
+            {/* Duration controls for live traffic and legacy controls for offline fixtures */}
             <div className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 bg-slate-50/70 p-3">
+              {mode === "live" ? (
+                <>
+                  <div className="w-36">
+                    <label htmlFor="sim-duration" className="block text-[11px] font-semibold text-slate-700">Duration (30–{maxDuration}s)</label>
+                    <input id="sim-duration" type="number" min={30} max={maxDuration} step={1}
+                      value={durationInput} onChange={(e) => setDurationInput(e.target.value)} disabled={!isOperator || startBusy}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500" />
+                  </div>
+                  <div className="min-w-40">
+                    <label htmlFor="sim-intensity" className="block text-[11px] font-semibold text-slate-700">Intensity</label>
+                    <select id="sim-intensity" value={intensity} onChange={(e) => setIntensity(e.target.value as SimulationIntensity)} disabled={!isOperator || startBusy}
+                      className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500">
+                      {Object.entries(SIMULATION_INTENSITIES).map(([id, values]) => (
+                        <option key={id} value={id}>{id.charAt(0).toUpperCase() + id.slice(1)} · {values.rps} RPS</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {profile.concurrency} in flight maximum{validation.valid && ` · up to ${duration * profile.rps} attempts`}
+                  </div>
+                </>
+              ) : (
+              <>
               <div className="w-36">
                 <label
                   htmlFor="sim-requests"
@@ -569,7 +607,8 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                   className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-900 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
-
+              </>
+              )}
               <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
                 <button
                   type="submit"
@@ -592,7 +631,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                       : "Run Offline Fixture"}
                 </button>
 
-                {stoppableRun && (
+                {(stoppableRun || simulation?.status === "STOPPING") && (
                   <button
                     type="button"
                     disabled={!canStop}
@@ -604,7 +643,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                     ) : (
                       <Square className="h-3.5 w-3.5" />
                     )}
-                    {stopBusy ? "Stopping..." : "Stop Run"}
+                    {stopBusy || simulation?.status === "STOPPING" ? "Stopping..." : "Stop Run"}
                   </button>
                 )}
               </div>
@@ -674,7 +713,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                       simulation.status
                     )}`}
                   >
-                    {simulation.status}
+                    {simulationStatusLabel(simulation.status)}
                   </span>
                 </div>
 
@@ -682,11 +721,12 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                 <div>
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-medium text-slate-700">
-                      {isRunLive ? "Live HTTP Requests" : "Synthetic Events Generated"}
+                      {durationRun ? "Elapsed time" : isRunLive ? "Live HTTP Requests" : "Synthetic Events Generated"}
                     </span>
                     <span className="font-mono font-semibold text-slate-900">
-                      {simulation.completed_requests} / {simulation.requests} ({progressPct}%) ·{" "}
-                      {simulation.rps} rps
+                      {durationRun
+                        ? `${(simulation.elapsed_seconds ?? 0).toFixed(1)} / ${simulation.duration_seconds}s (${progressPct}%)`
+                        : `${simulation.completed_requests} / ${simulation.requests} (${progressPct}%)`}
                     </span>
                   </div>
                   <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200">
@@ -708,6 +748,18 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                     />
                   </div>
                 </div>
+
+                {isRunLive && (
+                  <div className="grid grid-cols-2 gap-2 rounded border border-slate-200 bg-white p-2.5 text-[11px]">
+                    <div><span className="text-slate-500">Attempted</span><p className="font-mono font-semibold text-slate-900">{simulation.attempted_requests ?? "—"} / {simulation.requests} max</p></div>
+                    <div><span className="text-slate-500">Completed</span><p className="font-mono font-semibold text-slate-900">{simulation.completed_requests}</p></div>
+                    <div><span className="text-slate-500">Achieved RPS</span><p className="font-mono font-semibold text-slate-900">{simulation.achieved_rps?.toFixed(2) ?? "—"} / {simulation.rps} target</p></div>
+                    <div><span className="text-slate-500">Unexpected errors</span><p className="font-mono font-semibold text-slate-900">{simulation.failed_requests ?? "—"} ({simulation.error_rate == null ? "—" : `${(simulation.error_rate * 100).toFixed(2)}%`})</p></div>
+                    <div><span className="text-slate-500">Intensity</span><p className="font-mono font-semibold text-slate-900">{simulation.intensity ?? "custom"}</p></div>
+                    <div><span className="text-slate-500">Elapsed</span><p className="font-mono font-semibold text-slate-900">{simulation.elapsed_seconds == null ? "—" : `${simulation.elapsed_seconds.toFixed(1)}s`}</p></div>
+                    {simulation.stop_reason && <div className="col-span-2 text-slate-500">Reason: <span className="font-mono text-slate-700">{simulation.stop_reason.replace(/_/g, " ")}</span></div>}
+                  </div>
+                )}
 
                 {/* Outcome / Cleanup Banners */}
                 {simulation.status === "NEEDS_REVIEW" && (
@@ -733,14 +785,13 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
 
                 {simulation.status === "STOPPED" && (
                   <p className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-700">
-                    Stopped by operator request. In-flight work finished; no automatic retry.
+                    Run stopped. In-flight work has settled.
                   </p>
                 )}
 
-                {simulation.status === "QUEUED" && (
+                {simulationStatusLabel(simulation.status) === "STARTING" && (
                   <p className="rounded border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-900">
-                    Queued for the next minute schedule. Live progress publishes every 5 completed
-                    requests and final counts at completion.
+                    Immediate execution requested. Waiting for the worker to start.
                   </p>
                 )}
 
@@ -762,7 +813,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       {isRunLive
-                        ? "Live run completed. Allow ~1–2 minutes for CloudWatch/WAF telemetry ingestion before checking Watcher metrics."
+                        ? "Live run completed. The dashboard will show traffic as log ingestion and settled observations become available."
                         : "Offline synthetic fixture completed. Zero traffic sent to AWS and zero live incidents created."}
                     </span>
                   </div>
@@ -787,7 +838,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                                 : "border-red-200 bg-red-50 text-red-800"
                           }`}
                         >
-                          HTTP {code}: {count}
+                          {code === "None" ? "Transport failure" : `HTTP ${code}`}: {count}
                         </span>
                       ))}
                     </div>
@@ -866,7 +917,7 @@ export const TrafficSimulatorPanel: React.FC<TrafficSimulatorPanelProps> = ({
                           item.status
                         )}`}
                       >
-                        {item.status}
+                        {simulationStatusLabel(item.status)}
                       </span>
                     </li>
                   ))}

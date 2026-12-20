@@ -31,6 +31,7 @@ import {
   type AppRoute,
 } from "./services/cognitoAuth";
 import {
+  DEFAULT_POLL_INTERVAL_MS,
   MIN_POLL_INTERVAL_MS,
   OperatorApiError,
   SIMULATION_POLL_INTERVAL_MS,
@@ -45,15 +46,19 @@ import {
   toggleWorkloadPause,
 } from "./services/dataLoader";
 import type {
+  ActiveMitigationSummary,
   AuthSession,
+  CurrentIncidentSummary,
   DataProvenance,
   LiveApiConfig,
   SimulationRun,
   StartSimulationRequest,
   TelemetryCapture,
   WatcherEvaluationEntry,
+  WatcherStatus,
   WorkloadConfig,
 } from "./types/frostwatch";
+import { deriveTelemetryFreshness } from "./utils/formatters";
 import { isSimulationActive } from "./utils/simulation";
 
 const MAX_SESSION_SIM_HISTORY = 5;
@@ -138,7 +143,7 @@ function readInitialLiveConfig(): LiveApiConfig {
   return {
     baseUrl: envApiUrl,
     workloadId: envWorkloadId || "frosty-finds",
-    pollIntervalMs: MIN_POLL_INTERVAL_MS,
+    pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
     cognito: {
       loginUrl: resolved.loginUrl,
       tokenUrl: resolved.tokenUrl,
@@ -159,6 +164,10 @@ export const App: React.FC = () => {
   const [telemetry, setTelemetry] = useState<TelemetryCapture | null>(
     CAPTURED_FOUNDATION_TELEMETRY
   );
+  const [watcher, setWatcher] = useState<WatcherStatus | null>(null);
+  const [currentIncident, setCurrentIncident] = useState<CurrentIncidentSummary | null>(null);
+  const [activeMitigation, setActiveMitigation] = useState<ActiveMitigationSummary | null>(null);
+  const [freshnessNowMs, setFreshnessNowMs] = useState<number>(() => Date.now());
   const [evaluations, setEvaluations] = useState<WatcherEvaluationEntry[]>(
     SAVED_REFINEMENT_ENTRIES
   );
@@ -188,7 +197,9 @@ export const App: React.FC = () => {
   const [simulationFaultEnabled, setSimulationFaultEnabled] = useState<boolean | null>(null);
   const [pauseBusy, setPauseBusy] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionPendingAction, setDecisionPendingAction] = useState<"approve" | "reject" | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [decisionNotice, setDecisionNotice] = useState<string | null>(null);
 
   // Shared traffic simulator state
   const [simulation, setSimulation] = useState<SimulationRun | null>(null);
@@ -197,16 +208,32 @@ export const App: React.FC = () => {
   const [simulationStartBusy, setSimulationStartBusy] = useState(false);
   const [simulationStopBusy, setSimulationStopBusy] = useState(false);
   const [simulationError, setSimulationError] = useState<string | null>(null);
+  const [simulationPollError, setSimulationPollError] = useState<string | null>(null);
   const [simulationApiUnavailable, setSimulationApiUnavailable] = useState<string | null>(null);
   const [simulationFaultBlocked, setSimulationFaultBlocked] = useState(false);
 
   const callbackExchange = useRef<ReturnType<typeof completeCognitoCallbackIfPresent> | null>(null);
   const connectionGeneration = useRef(0);
   const pollInFlight = useRef<number | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const detailAbortRef = useRef<AbortController | null>(null);
   const simPollInFlight = useRef<number | null>(null);
+  const simPollAbortRef = useRef<AbortController | null>(null);
+  const simPollBackoffUntilMs = useRef(0);
   const simMutationInFlight = useRef(false);
+  const decisionInFlight = useRef(false);
+  const pollBackoffUntilMs = useRef(0);
   const refreshInFlight = useRef<Promise<AuthSession | null> | null>(null);
   const activeRouteRef = useRef<AppRoute>(activeRoute);
+
+  const abortInFlightRequests = useCallback(() => {
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = null;
+    simPollAbortRef.current?.abort();
+    simPollAbortRef.current = null;
+  }, []);
 
   useEffect(() => {
     activeRouteRef.current = activeRoute;
@@ -235,6 +262,8 @@ export const App: React.FC = () => {
     setSimulationStartBusy(false);
     setSimulationStopBusy(false);
     setSimulationError(null);
+    setSimulationPollError(null);
+    simPollBackoffUntilMs.current = 0;
     setSimulationApiUnavailable(null);
     setSimulationFaultBlocked(false);
   }, []);
@@ -242,8 +271,11 @@ export const App: React.FC = () => {
   const restoreFixturesView = useCallback(
     (noticeMessage: string | null = null) => {
       connectionGeneration.current += 1;
+      abortInFlightRequests();
       pollInFlight.current = null;
       simPollInFlight.current = null;
+      pollBackoffUntilMs.current = 0;
+      decisionInFlight.current = false;
       refreshInFlight.current = null;
       setRefreshingSession(false);
       setLivePolling(false);
@@ -253,6 +285,11 @@ export const App: React.FC = () => {
       setPaused(null);
       setLiveApplyEnabled(null);
       setSimulationFaultEnabled(null);
+      setWatcher(null);
+      setCurrentIncident(null);
+      setActiveMitigation(null);
+      setDecisionBusy(false);
+      setDecisionPendingAction(null);
       clearSimulationState();
       setWorkload(SAVED_WORKLOAD);
       setTelemetryPreset("foundation");
@@ -266,27 +303,33 @@ export const App: React.FC = () => {
       setSourceLabel(resolved.label);
       setBannerError(null);
       setDecisionError(null);
+      setDecisionNotice(null);
       setLiveError(null);
       setBannerNotice(noticeMessage);
     },
-    [clearSimulationState]
+    [abortInFlightRequests, clearSimulationState]
   );
 
   const handleAuthExpiry = useCallback((reason: string) => {
     connectionGeneration.current += 1;
+    abortInFlightRequests();
     pollInFlight.current = null;
     simPollInFlight.current = null;
+    pollBackoffUntilMs.current = 0;
+    decisionInFlight.current = false;
     refreshInFlight.current = null;
     setRefreshingSession(false);
     setLivePolling(false);
     setSimulationLoading(false);
+    setDecisionBusy(false);
+    setDecisionPendingAction(null);
     setSessionExpired(true);
     setAuthSession((prev) =>
       prev ? { ...prev, accessToken: "", refreshToken: null } : null
     );
     setBannerError(reason);
     setLiveError(reason);
-  }, []);
+  }, [abortInFlightRequests]);
 
   const applySimulationUpdate = useCallback((nextRun: SimulationRun | null) => {
     setSimulation(nextRun);
@@ -371,12 +414,16 @@ export const App: React.FC = () => {
       options?: { simulationId?: string }
     ): Promise<SimulationRun | null> => {
       const generation = connectionGeneration.current;
-      const activeSession = await ensureFreshSession(cfg, session);
-      if (!activeSession || connectionGeneration.current !== generation) return null;
-      if (simPollInFlight.current === generation) return null;
+      if (simPollInFlight.current === generation || simMutationInFlight.current || Date.now() < simPollBackoffUntilMs.current) return null;
       simPollInFlight.current = generation;
+      const controller = new AbortController();
+      simPollAbortRef.current = controller;
       setSimulationLoading(true);
       try {
+        const activeSession = await ensureFreshSession(cfg, session);
+        if (!activeSession || connectionGeneration.current !== generation || controller.signal.aborted) {
+          return null;
+        }
         let nextRun: SimulationRun | null;
         if (options?.simulationId) {
           try {
@@ -385,6 +432,7 @@ export const App: React.FC = () => {
               workloadId: cfg.workloadId,
               simulationId: options.simulationId,
               bearerToken: activeSession.accessToken,
+              signal: controller.signal,
             });
           } catch (err) {
             // A teammate may have replaced the terminal run with a newer simulation ID.
@@ -393,6 +441,7 @@ export const App: React.FC = () => {
                 baseUrl: cfg.baseUrl,
                 workloadId: cfg.workloadId,
                 bearerToken: activeSession.accessToken,
+                signal: controller.signal,
               });
             } else {
               throw err;
@@ -403,14 +452,19 @@ export const App: React.FC = () => {
             baseUrl: cfg.baseUrl,
             workloadId: cfg.workloadId,
             bearerToken: activeSession.accessToken,
+            signal: controller.signal,
           });
         }
-        if (connectionGeneration.current !== generation) return null;
+        if (connectionGeneration.current !== generation || controller.signal.aborted) return null;
         setSimulationApiUnavailable(null);
-        setSimulationError(null);
+        setSimulationPollError(null);
+        simPollBackoffUntilMs.current = 0;
         applySimulationUpdate(nextRun);
         return nextRun;
       } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return null;
+        }
         if (connectionGeneration.current !== generation) return null;
         if (err instanceof OperatorApiError && err.isAuthFailure) {
           handleAuthExpiry(
@@ -424,11 +478,15 @@ export const App: React.FC = () => {
           );
           return null;
         }
+        if (err instanceof OperatorApiError && err.isThrottled) {
+          simPollBackoffUntilMs.current = Date.now() + Math.max(2, err.retryAfterSeconds ?? 4) * 1000;
+        }
         const msg =
           err instanceof Error ? err.message : "Failed to read shared simulation status.";
-        setSimulationError(msg);
+        setSimulationPollError(msg);
         return null;
       } finally {
+        if (simPollAbortRef.current === controller) simPollAbortRef.current = null;
         if (simPollInFlight.current === generation) simPollInFlight.current = null;
         if (connectionGeneration.current === generation) setSimulationLoading(false);
       }
@@ -437,29 +495,44 @@ export const App: React.FC = () => {
   );
 
   const pollLiveOnce = useCallback(
-    async (cfg: LiveApiConfig, session: AuthSession | null) => {
+    async (
+      cfg: LiveApiConfig,
+      session: AuthSession | null,
+      options?: { bypassBackoff?: boolean }
+    ) => {
       const generation = connectionGeneration.current;
-      const activeSession = await ensureFreshSession(cfg, session);
-      if (!activeSession || connectionGeneration.current !== generation) return;
-
+      // Reserve the in-flight slot before async token refresh so overlapping polls cannot stack.
       if (pollInFlight.current === generation) return;
+      if (!options?.bypassBackoff && Date.now() < pollBackoffUntilMs.current) return;
       pollInFlight.current = generation;
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
       setLivePolling(true);
-      setLiveError(null);
       try {
+        const activeSession = await ensureFreshSession(cfg, session);
+        if (!activeSession || connectionGeneration.current !== generation || controller.signal.aborted) {
+          return;
+        }
         const snap = await fetchLiveOperatorSnapshot({
           baseUrl: cfg.baseUrl,
           workloadId: cfg.workloadId,
           bearerToken: activeSession.accessToken,
+          signal: controller.signal,
         });
-        if (connectionGeneration.current !== generation) return;
+        if (connectionGeneration.current !== generation || controller.signal.aborted) return;
+        pollBackoffUntilMs.current = 0;
+        setLiveError(null);
         setLiveConnected(true);
         setSessionExpired(false);
         setProvenance("live_api");
         setPaused(snap.paused);
         setLiveApplyEnabled(snap.liveApplyEnabled);
         setSimulationFaultEnabled(snap.simulationFaultEnabled);
+        setWatcher(snap.watcher);
+        setCurrentIncident(snap.currentIncident);
+        setActiveMitigation(snap.activeMitigation);
         if (snap.workload) setWorkload(snap.workload);
+        // Preserve chart continuity across refreshes; never inject mock data on live snapshots.
         setTelemetry(snap.telemetry);
         setEvaluations(snap.evaluations);
         setSelectedKey((prev) =>
@@ -468,21 +541,24 @@ export const App: React.FC = () => {
             : pickDefaultSelection(snap.evaluations)
         );
         setLastUpdatedAt(snap.fetchedAt);
+        setFreshnessNowMs(Date.now());
         setSourceLabel(`Live Operator API (${cfg.baseUrl})`);
         setBannerError(null);
         setBannerNotice(null);
-
-        // Sync simulator status only when viewing /simulator (keeps / focused on monitoring).
-        if (activeRouteRef.current === "/simulator") {
-          void pollSimulationOnce(cfg, activeSession);
-        }
       } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
         if (connectionGeneration.current !== generation) return;
         if (err instanceof OperatorApiError && err.isAuthFailure) {
           handleAuthExpiry(
             `Authentication failed (HTTP 401): ${err.message}. Live polling stopped.`
           );
           throw err;
+        }
+        if (err instanceof OperatorApiError && err.isThrottled) {
+          const waitSec = err.retryAfterSeconds ?? 6;
+          pollBackoffUntilMs.current = Date.now() + waitSec * 1000;
         }
         const msg = err instanceof Error ? err.message : "Failed to connect to Operator API.";
         setLiveError(msg);
@@ -492,11 +568,12 @@ export const App: React.FC = () => {
         }
         throw err;
       } finally {
+        if (pollAbortRef.current === controller) pollAbortRef.current = null;
         if (pollInFlight.current === generation) pollInFlight.current = null;
         if (connectionGeneration.current === generation) setLivePolling(false);
       }
     },
-    [ensureFreshSession, handleAuthExpiry, pollSimulationOnce]
+    [ensureFreshSession, handleAuthExpiry]
   );
 
   // Handle Cognito Authorization Code + PKCE redirect callback once on load.
@@ -577,10 +654,14 @@ export const App: React.FC = () => {
     setBannerError(null);
     setBannerNotice(null);
     setDecisionError(null);
+    setDecisionNotice(null);
     try {
       const text = await file.text();
       const parsed = parseImportedText(text, file.name);
       connectionGeneration.current += 1;
+      abortInFlightRequests();
+      pollInFlight.current = null;
+      simPollInFlight.current = null;
       setLivePolling(false);
       setLiveConnected(false);
       setSessionExpired(false);
@@ -588,6 +669,9 @@ export const App: React.FC = () => {
       setPaused(null);
       setLiveApplyEnabled(null);
       setSimulationFaultEnabled(null);
+      setWatcher(null);
+      setCurrentIncident(null);
+      setActiveMitigation(null);
       clearSimulationState();
       setProvenance("imported_file");
       if (parsed.telemetry) {
@@ -706,7 +790,7 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [authSession, liveConfig, ensureFreshSession, handleAuthExpiry]);
 
-  // Poll Operator API snapshot at >= 30s intervals while connected, unexpired, and visible.
+  // Poll telemetry every 3s (configurable, min 3s) while signed in, unexpired, and visible.
   useEffect(() => {
     if (!liveConnected || sessionExpired || !liveConfig.baseUrl || !authSession?.accessToken) {
       return;
@@ -720,9 +804,11 @@ export const App: React.FC = () => {
           return;
         }
         setBannerError(
-          err instanceof Error
-            ? `Live polling error from ${liveConfig.baseUrl}: ${err.message}`
-            : `Live polling error from ${liveConfig.baseUrl}.`
+          err instanceof OperatorApiError && err.isThrottled
+            ? `Rate limited by Operator API (HTTP 429). Retaining last valid telemetry and backing off briefly.`
+            : err instanceof Error
+              ? `Live polling error from ${liveConfig.baseUrl}: ${err.message} (retaining last valid telemetry)`
+              : `Live polling error from ${liveConfig.baseUrl}.`
         );
       });
     };
@@ -741,7 +827,18 @@ export const App: React.FC = () => {
     };
   }, [liveConnected, sessionExpired, liveConfig, authSession, pollLiveOnce]);
 
-  // Fetch latest simulator state immediately upon opening /simulator while signed in.
+  // Keep telemetry freshness age counter current in live mode.
+  useEffect(() => {
+    if (!liveConnected || sessionExpired) return;
+    const id = window.setInterval(() => setFreshnessNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [liveConnected, sessionExpired]);
+
+  // Abort any outstanding authenticated requests on unmount.
+  useEffect(() => () => abortInFlightRequests(), [abortInFlightRequests]);
+
+  // Poll the specific active run every 2s, or the latest run when idle, on /simulator.
+  const activeSimulationId = isSimulationActive(simulation) ? simulation?.simulation_id ?? null : null;
   useEffect(() => {
     if (
       activeRoute !== "/simulator" ||
@@ -752,28 +849,13 @@ export const App: React.FC = () => {
     ) {
       return;
     }
-    void pollSimulationOnce(liveConfig, authSession);
-  }, [activeRoute, liveConnected, sessionExpired, liveConfig, authSession, pollSimulationOnce]);
-
-  // Poll active simulation runs every 15s (per docs/SIMULATOR_API.md) only on /simulator.
-  const activeSimulationId = isSimulationActive(simulation) ? simulation?.simulation_id ?? null : null;
-  useEffect(() => {
-    if (
-      activeRoute !== "/simulator" ||
-      !liveConnected ||
-      sessionExpired ||
-      !liveConfig.baseUrl ||
-      !authSession?.accessToken ||
-      !activeSimulationId
-    ) {
-      return;
-    }
 
     const tick = () => {
       if (document.hidden) return;
-      void pollSimulationOnce(liveConfig, authSession, { simulationId: activeSimulationId });
+      void pollSimulationOnce(liveConfig, authSession, activeSimulationId ? { simulationId: activeSimulationId } : undefined);
     };
 
+    tick();
     const id = window.setInterval(tick, SIMULATION_POLL_INTERVAL_MS);
     const onVisibility = () => {
       if (!document.hidden) {
@@ -811,14 +893,17 @@ export const App: React.FC = () => {
     ) {
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = controller;
     void fetchLiveIncidentDetail({
       baseUrl: liveConfig.baseUrl,
       incidentId,
       bearerToken: authSession.accessToken,
+      signal: controller.signal,
     })
       .then((fresh) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setEvaluations((prev) =>
           prev.map((row) =>
             row.record_key === selectedEntry.record_key ? { ...row, incident: fresh } : row
@@ -826,7 +911,9 @@ export const App: React.FC = () => {
         );
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
         if (err instanceof OperatorApiError && err.isAuthFailure) {
           handleAuthExpiry(
             `Session rejected while loading incident detail (HTTP 401): ${err.message}`
@@ -838,7 +925,10 @@ export const App: React.FC = () => {
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (detailAbortRef.current === controller) {
+        detailAbortRef.current = null;
+      }
     };
   }, [
     liveConnected,
@@ -855,6 +945,7 @@ export const App: React.FC = () => {
     if (!liveConnected || sessionExpired || simMutationInFlight.current) return;
     const generation = connectionGeneration.current;
     simMutationInFlight.current = true;
+    simPollAbortRef.current?.abort();
     setSimulationStartBusy(true);
     setSimulationError(null);
     try {
@@ -904,6 +995,7 @@ export const App: React.FC = () => {
     if (!liveConnected || sessionExpired || simMutationInFlight.current) return;
     const generation = connectionGeneration.current;
     simMutationInFlight.current = true;
+    simPollAbortRef.current?.abort();
     setSimulationStopBusy(true);
     setSimulationError(null);
     try {
@@ -940,10 +1032,13 @@ export const App: React.FC = () => {
     proposalDigest: string,
     decision: "approve" | "reject"
   ) => {
-    if (!liveConnected || sessionExpired || decisionBusy) return;
+    if (!liveConnected || sessionExpired || decisionInFlight.current) return;
     const generation = connectionGeneration.current;
+    decisionInFlight.current = true;
     setDecisionBusy(true);
+    setDecisionPendingAction(decision);
     setDecisionError(null);
+    setDecisionNotice(null);
     try {
       const activeSession = await ensureFreshSession(liveConfig, authSession);
       if (!activeSession || connectionGeneration.current !== generation) return;
@@ -962,7 +1057,12 @@ export const App: React.FC = () => {
           )
         );
       }
-      await pollLiveOnce(liveConfig, activeSession);
+      setDecisionNotice(
+        decision === "approve"
+          ? "Approval recorded for the exact proposal digest. Awaiting asynchronous verification."
+          : "Rejection recorded. Zero mitigation writes were performed."
+      );
+      await pollLiveOnce(liveConfig, activeSession, { bypassBackoff: true });
     } catch (err) {
       if (connectionGeneration.current !== generation) return;
       if (err instanceof OperatorApiError && err.isAuthFailure) {
@@ -973,10 +1073,14 @@ export const App: React.FC = () => {
         err instanceof Error ? err.message : "Failed to submit authenticated operator decision.";
       setDecisionError(msg);
       if (err instanceof OperatorApiError && err.isConflict) {
-        await pollLiveOnce(liveConfig, authSession).catch(() => {});
+        await pollLiveOnce(liveConfig, authSession, { bypassBackoff: true }).catch(() => {});
       }
     } finally {
-      if (connectionGeneration.current === generation) setDecisionBusy(false);
+      decisionInFlight.current = false;
+      if (connectionGeneration.current === generation) {
+        setDecisionBusy(false);
+        setDecisionPendingAction(null);
+      }
     }
   };
 
@@ -1009,6 +1113,8 @@ export const App: React.FC = () => {
     }
   };
 
+  const effectiveFreshness = deriveTelemetryFreshness(telemetry, freshnessNowMs);
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <TopBar
@@ -1026,13 +1132,17 @@ export const App: React.FC = () => {
         operatorRole={authSession?.role ?? null}
         liveApplyEnabled={liveApplyEnabled}
         livePolling={livePolling}
+        pollIntervalMs={Math.max(MIN_POLL_INTERVAL_MS, liveConfig.pollIntervalMs)}
+        freshness={liveConnected ? effectiveFreshness : null}
         pauseBusy={pauseBusy}
         paused={paused}
         onSelectDataset={handleSelectDataset}
         onSelectPreset={handleSelectPreset}
         onImportFile={handleImportFile}
         onOpenLiveApi={() => setLiveModalOpen(true)}
-        onRefreshLive={() => void pollLiveOnce(liveConfig, authSession).catch(() => {})}
+        onRefreshLive={() =>
+          void pollLiveOnce(liveConfig, authSession, { bypassBackoff: true }).catch(() => {})
+        }
         onTogglePause={() => void handleTogglePause()}
         onLogout={() => void handleLogout(false)}
         onResetFixtures={() => restoreFixturesView(null)}
@@ -1126,7 +1236,7 @@ export const App: React.FC = () => {
               loading={simulationLoading}
               startBusy={simulationStartBusy}
               stopBusy={simulationStopBusy}
-              error={simulationError}
+              error={simulationError ?? simulationPollError}
               onRefresh={async () => {
                 await pollSimulationOnce(liveConfig, authSession);
               }}
@@ -1140,12 +1250,26 @@ export const App: React.FC = () => {
             <WorkloadOverview
               workload={workload}
               telemetry={telemetry}
+              watcher={watcher}
+              freshness={effectiveFreshness}
+              currentIncident={currentIncident}
+              activeMitigation={activeMitigation}
               evaluations={evaluations}
               provenance={provenance}
               authSession={authSession}
               liveApplyEnabled={liveApplyEnabled}
               paused={paused}
               sessionExpired={sessionExpired}
+              pollIntervalMs={Math.max(MIN_POLL_INTERVAL_MS, liveConfig.pollIntervalMs)}
+              lastError={liveError}
+              onSelectIncident={(incidentId) => {
+                const match = evaluations.find((e) => e.incident?.incident_id === incidentId);
+                if (match) {
+                  setSelectedKey(match.record_key);
+                  setDecisionError(null);
+                  setDecisionNotice(null);
+                }
+              }}
             />
 
             <TelemetryCharts
@@ -1167,6 +1291,7 @@ export const App: React.FC = () => {
                   onSelect={(key) => {
                     setSelectedKey(key);
                     setDecisionError(null);
+                    setDecisionNotice(null);
                   }}
                 />
               </div>
@@ -1180,7 +1305,9 @@ export const App: React.FC = () => {
                   workloadPaused={paused}
                   sessionExpired={sessionExpired}
                   decisionBusy={decisionBusy}
+                  decisionPendingAction={decisionPendingAction}
                   decisionError={decisionError}
+                  decisionNotice={decisionNotice}
                   onOperatorDecision={handleOperatorDecision}
                 />
               </div>

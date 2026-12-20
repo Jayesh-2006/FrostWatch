@@ -377,7 +377,7 @@ export const LiveApiModal: React.FC<LiveApiModalProps> = ({
                     htmlFor="operator-poll-interval"
                     className="block text-xs font-semibold text-slate-700"
                   >
-                    Snapshot Poll Interval (min 30s)
+                    Snapshot Poll Interval (target 3s)
                   </label>
                   <select
                     id="operator-poll-interval"
@@ -385,8 +385,10 @@ export const LiveApiModal: React.FC<LiveApiModalProps> = ({
                     onChange={(e) => setPollIntervalMs(Number(e.target.value))}
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
                   >
+                    <option value={3000}>Every 3s (Target)</option>
+                    <option value={5000}>Every 5s</option>
+                    <option value={10000}>Every 10s</option>
                     <option value={30000}>Every 30s</option>
-                    <option value={60000}>Every 60s</option>
                   </select>
                 </div>
               </div>

@@ -31,6 +31,8 @@ class LocalOperator:
         self.workers = [deployment.outputs["WatcherName"], deployment.outputs["ResponderName"]]
         self.journal = DynamoJournal(self.session.client("dynamodb"),
                                      deployment.outputs["IncidentJournalName"], self.workload.workload_id)
+        self.telemetry_table = (self.session.resource("dynamodb").Table(deployment.outputs["TelemetryTableName"])
+                                if deployment.outputs.get("TelemetryIngestName") else None)
         self.actor()
 
     def actor(self):
@@ -64,7 +66,7 @@ class LocalOperator:
             live_apply = self.live_apply() if method == "POST" or resource == "/health" else False
             return operator_request({"httpMethod": method, "resource": resource, "pathParameters": params,
                                      "body": body}, self.workload, self.journal, actor=actor,
-                                    live_apply=live_apply)
+                                    live_apply=live_apply, telemetry_table=self.telemetry_table)
         except (BotoCoreError, ClientError, ValueError):
             return error(503, "aws_session_unavailable", None)
 

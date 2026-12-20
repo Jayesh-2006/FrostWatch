@@ -116,6 +116,19 @@ class DynamoJournal:
             self.writes.append(self.put(key, fields, "revision = :old", {":old": revision}))
         if record["active"] and not was_active:
             self.writes.append(self.put("active", {"incident_id": incident_id}, "attribute_not_exists(record_key)"))
+            # Register the exact approved rule before the WAF mutation. This
+            # lets dashboard telemetry attribute delayed logs after rollback.
+            proposal = record.get("proposal", {})
+            desired = record.get("snapshot", {}).get("desired", {})
+            if proposal.get("type") == "waf_rate_limit" and desired.get("Name"):
+                self.writes.append(self.put("waf-rule#" + desired["Name"], {
+                    "document": canonical({"rule_id": desired["Name"], "rule": desired,
+                                           "incident_id": incident_id, "owner": "frostwatch_dynamic",
+                                           "scope": proposal["route_group"],
+                                           "limit_per_minute": proposal["parameters"]["requests_per_minute"],
+                                           "expires_at": record.get("mitigation_expires_at")}),
+                    "expires_at": int(datetime.now(timezone.utc).timestamp()) + WEEK,
+                }, "attribute_not_exists(record_key)"))
             self.writes.append({"ConditionCheck": {
                 "TableName": self.table, "Key": self.encode(self.fields("pause")),
                 "ConditionExpression": "attribute_not_exists(record_key) OR paused = :false",

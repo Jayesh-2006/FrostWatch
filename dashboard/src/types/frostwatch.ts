@@ -71,23 +71,128 @@ export interface TimeWindow {
 
 export interface RouteMetricsSummary {
   app_requests: number;
+  app_success?: number | null;
+  app_success_rate?: number | null;
   app_4xx: number;
+  app_4xx_rate?: number | null;
   app_5xx: number;
+  app_5xx_rate?: number | null;
   app_error_rate: number | null;
+  app_p50_ms?: number | null;
   app_p95_ms: number | null;
   app_latency_n: number;
+  dependency_p50_ms?: number | null;
   dependency_p95_ms: number | null;
   dependency_latency_n: number;
   dependency_errors: number;
   login_failures: number;
+  login_outcomes?: number;
+  median_session_interval_s?: number | null;
+  session_interval_n?: number;
+  peak_second_requests?: number;
+  rapid_repeat_requests?: number;
   cart_added: number;
   checkout_completed: number;
   distinct_app_clients: number;
   app_requests_with_client: number;
   top_app_client_requests: number;
+  top_two_app_client_requests?: number;
   waf_requests: number;
   waf_allowed: number;
+  waf_blocked?: number | null;
   waf_terminated: number;
+}
+
+export interface WafRuleDetail {
+  rule_id: string;
+  owner: "admin_permanent" | "frostwatch_dynamic" | string;
+  action: "ALLOW" | "BLOCK" | "COUNT" | "CAPTCHA" | "CHALLENGE" | string;
+  matched_requests: number;
+  scope?: string | null;
+  limit_per_minute?: number | null;
+  expires_at?: string | null;
+}
+
+export interface WafRuleGroupActivity {
+  rule_count: number | null;
+  matched_requests: number | null;
+  blocked_requests: number | null;
+  counted_requests: number | null;
+  rules?: WafRuleDetail[];
+}
+
+export interface WafRuleActivity {
+  permanent_rules?: WafRuleGroupActivity | null;
+  dynamic_rules?: WafRuleGroupActivity | null;
+  source?: "waf_logs" | "waf_get_web_acl" | "combined" | "unavailable" | string;
+}
+
+export interface EndpointTrafficRow {
+  route_group: string;
+  method: string;
+  path_pattern: string;
+  app_requests: number;
+  waf_requests: number;
+  waf_allowed: number;
+  waf_blocked: number | null;
+  app_success: number | null;
+  app_4xx: number;
+  app_5xx: number;
+  app_p95_ms: number | null;
+}
+
+export interface TelemetryFreshness {
+  status: "fresh" | "delayed" | "partial" | "stale" | "missing" | string;
+  collected_at: string | null;
+  observation_end: string | null;
+  newest_app_log_at?: string | null;
+  newest_waf_log_at?: string | null;
+  age_seconds: number | null;
+  lag_seconds?: number | null;
+  window_seconds?: number | null;
+  settling_buffer_seconds?: number | null;
+  stale_threshold_seconds?: number;
+  has_data: boolean;
+  idle_confirmed?: boolean;
+  coverage_state?: "complete" | "pending_ingestion" | "incomplete" | "pending_idle_confirmation" | "unconfirmed";
+  baseline_window_minutes?: number | null;
+}
+
+export interface WatcherStatus {
+  status: "healthy" | "degraded" | "stale" | "running" | "delayed" | "error" | "paused" | "unknown" | string;
+  interval_seconds?: number | null;
+  observation_window_seconds?: number | null;
+  baseline_window_minutes?: number | null;
+  baseline_minutes_collected?: number | null;
+  baseline_frozen?: boolean | null;
+  last_run_at?: string | null;
+  last_success_at?: string | null;
+  last_decision?: WatcherDecision | "worker_busy" | "stale_schedule" | string | null;
+  last_error?: string | null;
+  consecutive_failures?: number | null;
+}
+
+export interface CurrentIncidentSummary {
+  incident_id: string;
+  primary_type: IncidentPrimaryType | string;
+  severity: IncidentSeverity | string;
+  state: IncidentState | string;
+  opened_at?: string | null;
+  approval_status?: string | null;
+  approval_expires_at?: string | null;
+}
+
+export interface ActiveMitigationSummary {
+  incident_id?: string | null;
+  action_id?: string | null;
+  type: "waf_rate_limit" | "enable_cached_reads" | string;
+  route_group?: string | null;
+  state: IncidentState | string;
+  applied_at?: string | null;
+  expires_at?: string | null;
+  rule_name?: string | null;
+  rule_owner?: "frostwatch_dynamic" | string | null;
+  rollback_status?: string | null;
 }
 
 export interface TelemetryMinute extends RouteMetricsSummary {
@@ -120,6 +225,7 @@ export interface TelemetryCoverage {
   app_without_waf_match?: number;
   app_waf_scope_mismatches?: number;
   waf_without_app_match?: number;
+  waf_unjoined_allows?: number;
   app_missing_request_id?: number;
   waf_missing_request_id?: number;
   late_events_possible?: boolean;
@@ -136,6 +242,14 @@ export interface TelemetryCoverage {
 export interface TelemetrySummary extends RouteMetricsSummary {
   window_start: string;
   window_end: string;
+  window_seconds?: number | null;
+  total_incoming_requests?: number | null;
+  request_rate_rps?: number | null;
+  app_request_rate_rps?: number | null;
+  waf_request_rate_rps?: number | null;
+  waf_rules?: WafRuleActivity | null;
+  routes?: Record<string, RouteMetricsSummary>;
+  endpoint_breakdown?: EndpointTrafficRow[];
   observed_requests: number;
   sample_n: number;
   coverage: TelemetryCoverage;
@@ -143,6 +257,7 @@ export interface TelemetrySummary extends RouteMetricsSummary {
 
 export interface TelemetryCapture {
   window?: TimeWindow;
+  freshness?: TelemetryFreshness | null;
   summary: TelemetrySummary;
   minutes: TelemetryMinute[];
   records_written?: number;
@@ -468,12 +583,17 @@ export type SimulationScenario =
   | "slow"
   | "flood"
   | "scrape"
+  | "login_abuse"
+  | "checkout_abuse"
+  | "burst"
   | "mixed";
 
 export type SimulationMode = "live" | "offline";
+export type SimulationIntensity = "moderate" | "high" | "severe" | "extreme";
 
 export type SimulationStatus =
   | "QUEUED"
+  | "STARTING"
   | "RUNNING"
   | "STOPPING"
   | "COMPLETED"
@@ -481,12 +601,17 @@ export type SimulationStatus =
   | "FAILED"
   | "NEEDS_REVIEW";
 
-export interface StartSimulationRequest {
+export type StartSimulationRequest = {
   scenario: SimulationScenario;
   mode: SimulationMode;
   requests: number;
   rps: number;
-}
+} | {
+  scenario: SimulationScenario;
+  mode: "live";
+  intensity: SimulationIntensity;
+  duration_seconds: number;
+};
 
 export interface SimulationRun {
   simulation_id: string;
@@ -499,6 +624,16 @@ export interface SimulationRun {
   updated_at: string;
   requested_by: string;
   completed_requests: number;
+  intensity?: SimulationIntensity | "custom";
+  duration_seconds?: number;
+  concurrency?: number;
+  started_at?: string | null;
+  elapsed_seconds?: number | null;
+  attempted_requests?: number;
+  failed_requests?: number | null;
+  achieved_rps?: number | null;
+  error_rate?: number | null;
+  stop_reason?: string | null;
   statuses: Record<string, number>;
   fault_restored: boolean | null;
   error: string | null;

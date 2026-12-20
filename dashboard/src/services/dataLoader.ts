@@ -1,4 +1,6 @@
 import type {
+  ActiveMitigationSummary,
+  CurrentIncidentSummary,
   IncidentRecord,
   SandboxResult,
   SimulationRun,
@@ -6,12 +8,14 @@ import type {
   TelemetryCapture,
   WatcherDecision,
   WatcherEvaluationEntry,
+  WatcherStatus,
   WorkloadConfig,
 } from "../types/frostwatch";
-import { decodeAccessTokenClaims } from "./cognitoAuth.ts";
+import { MIN_OPERATOR_POLL_MS, decodeAccessTokenClaims } from "./cognitoAuth.ts";
 
-export const MIN_POLL_INTERVAL_MS = 30000;
-export const SIMULATION_POLL_INTERVAL_MS = 15000;
+export const MIN_POLL_INTERVAL_MS = MIN_OPERATOR_POLL_MS;
+export const DEFAULT_POLL_INTERVAL_MS = 3000;
+export const SIMULATION_POLL_INTERVAL_MS = 2000;
 
 export class OperatorApiError extends Error {
   readonly status: number;
@@ -19,8 +23,15 @@ export class OperatorApiError extends Error {
   readonly isAuthFailure: boolean;
   readonly isPermissionDenied: boolean;
   readonly isConflict: boolean;
+  readonly isThrottled: boolean;
+  readonly retryAfterSeconds: number | null;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    retryAfterSeconds: number | null = null
+  ) {
     super(message);
     this.name = "OperatorApiError";
     this.status = status;
@@ -28,6 +39,8 @@ export class OperatorApiError extends Error {
     this.isAuthFailure = status === 401;
     this.isPermissionDenied = status === 403;
     this.isConflict = status === 409;
+    this.isThrottled = status === 429;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -188,6 +201,9 @@ export interface LiveApiSnapshot {
   liveApplyEnabled: boolean | null;
   simulationFaultEnabled: boolean | null;
   telemetry: TelemetryCapture | null;
+  watcher: WatcherStatus | null;
+  currentIncident: CurrentIncidentSummary | null;
+  activeMitigation: ActiveMitigationSummary | null;
   evaluations: WatcherEvaluationEntry[];
   workload: WorkloadConfig | null;
   fetchedAt: string;
@@ -229,24 +245,67 @@ function buildHeaders(baseUrl: string, bearerToken?: string, jsonBody = false): 
   return headers;
 }
 
+function parseRetryAfter(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const numeric = Number(headerValue.trim());
+  if (Number.isFinite(numeric) && numeric >= 0) {
+    return numeric;
+  }
+  const dateMs = Date.parse(headerValue);
+  if (!Number.isNaN(dateMs)) {
+    return Math.max(0, Math.ceil((dateMs - Date.now()) / 1000));
+  }
+  return null;
+}
+
 async function readApiError(res: Response, path: string): Promise<OperatorApiError> {
+  const retryAfter = parseRetryAfter(res.headers?.get("Retry-After") ?? null);
   try {
     const body = (await res.json()) as { error?: string; message?: string };
     const detail = body.message || body.error || `Operator API ${path} returned HTTP ${res.status}`;
-    return new OperatorApiError(detail, res.status, body.error);
+    return new OperatorApiError(detail, res.status, body.error, retryAfter);
   } catch {
-    return new OperatorApiError(`Operator API ${path} returned HTTP ${res.status}`, res.status);
+    return new OperatorApiError(
+      `Operator API ${path} returned HTTP ${res.status}`,
+      res.status,
+      undefined,
+      retryAfter
+    );
   }
 }
 
+function isWatcherStatus(value: unknown): value is WatcherStatus {
+  return Boolean(value && typeof value === "object" && typeof (value as WatcherStatus).status === "string");
+}
+
+function isCurrentIncidentSummary(value: unknown): value is CurrentIncidentSummary {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      typeof (value as CurrentIncidentSummary).incident_id === "string" &&
+      typeof (value as CurrentIncidentSummary).state === "string"
+  );
+}
+
+function isActiveMitigationSummary(value: unknown): value is ActiveMitigationSummary {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      typeof (value as ActiveMitigationSummary).type === "string" &&
+      typeof (value as ActiveMitigationSummary).state === "string"
+  );
+}
+
 /**
- * Authenticated read-only polling client matching docs/INCIDENT_CONTRACT.md:
- * GET /health, GET /workloads/{id}/metrics, GET /incidents.
+ * Authenticated read-only polling client matching docs/INCIDENT_CONTRACT.md
+ * and additive fields from docs/TELEMETRY_API_CONTRACT.md:
+ * GET /health, GET /workloads/{id}/metrics, GET /incidents (executed in parallel).
  */
 export async function fetchLiveOperatorSnapshot(params: {
   baseUrl: string;
   workloadId: string;
   bearerToken?: string;
+  signal?: AbortSignal;
 }): Promise<LiveApiSnapshot> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
@@ -255,27 +314,35 @@ export async function fetchLiveOperatorSnapshot(params: {
   const headers = buildHeaders(base, params.bearerToken);
 
   const getJson = async <T>(path: string): Promise<T> => {
-    const res = await fetch(`${base}${path}`, { headers });
+    const res = await fetch(`${base}${path}`, { headers, signal: params.signal });
     if (!res.ok) {
       throw await readApiError(res, path);
     }
     return (await res.json()) as T;
   };
 
-  const health = await getJson<{
-    ok?: boolean;
+  type MetricsEnvelope = {
+    telemetry?: TelemetryCapture | null;
+    workload?: WorkloadConfig;
     paused?: boolean;
-    live_apply_enabled?: boolean;
-    simulation_fault_enabled?: boolean;
-  }>("/health");
+    watcher?: WatcherStatus | null;
+    current_incident?: CurrentIncidentSummary | null;
+    active_mitigation?: ActiveMitigationSummary | null;
+  };
 
-  const metrics = await getJson<
-    TelemetryCapture | { telemetry?: TelemetryCapture | null; workload?: WorkloadConfig; paused?: boolean }
-  >(`/workloads/${encodeURIComponent(params.workloadId)}/metrics`);
-
-  const incidentsResp = await getJson<
-    IncidentRecord[] | { incidents?: IncidentRecord[] }
-  >("/incidents");
+  const [health, metrics, incidentsResp] = await Promise.all([
+    getJson<{
+      ok?: boolean;
+      paused?: boolean;
+      live_apply_enabled?: boolean;
+      simulation_fault_enabled?: boolean;
+      watcher?: WatcherStatus | null;
+    }>("/health"),
+    getJson<TelemetryCapture | MetricsEnvelope>(
+      `/workloads/${encodeURIComponent(params.workloadId)}/metrics`
+    ),
+    getJson<IncidentRecord[] | { incidents?: IncidentRecord[] }>("/incidents"),
+  ]);
 
   const rawIncidents = Array.isArray(incidentsResp)
     ? incidentsResp
@@ -285,8 +352,8 @@ export async function fetchLiveOperatorSnapshot(params: {
 
   const telemetry = isTelemetryCapture(metrics)
     ? metrics
-    : isTelemetryCapture((metrics as { telemetry?: TelemetryCapture | null }).telemetry)
-      ? ((metrics as { telemetry: TelemetryCapture }).telemetry)
+    : isTelemetryCapture(metrics.telemetry)
+      ? metrics.telemetry
       : null;
 
   const workload =
@@ -307,12 +374,29 @@ export async function fetchLiveOperatorSnapshot(params: {
       ? health.simulation_fault_enabled
       : null;
 
+  const metricsWatcher =
+    !isTelemetryCapture(metrics) && isWatcherStatus(metrics.watcher) ? metrics.watcher : null;
+  const healthWatcher = isWatcherStatus(health.watcher) ? health.watcher : null;
+  const watcher = metricsWatcher ?? healthWatcher ?? null;
+
+  const currentIncident =
+    !isTelemetryCapture(metrics) && isCurrentIncidentSummary(metrics.current_incident)
+      ? metrics.current_incident
+      : null;
+  const activeMitigation =
+    !isTelemetryCapture(metrics) && isActiveMitigationSummary(metrics.active_mitigation)
+      ? metrics.active_mitigation
+      : null;
+
   return {
     healthOk: Boolean(health.ok ?? true),
     paused: pausedVal,
     liveApplyEnabled: liveApplyVal,
     simulationFaultEnabled: simulationFaultVal,
     telemetry,
+    watcher,
+    currentIncident,
+    activeMitigation,
     workload,
     evaluations: rawIncidents.map((inc) => ({
       record_key: inc.incident_id,
@@ -332,11 +416,13 @@ export async function fetchLiveIncidentDetail(params: {
   baseUrl: string;
   incidentId: string;
   bearerToken?: string;
+  signal?: AbortSignal;
 }): Promise<IncidentRecord> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/incidents/${encodeURIComponent(params.incidentId)}`;
   const res = await fetch(`${base}${path}`, {
     headers: buildHeaders(base, params.bearerToken),
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -355,6 +441,7 @@ export async function submitOperatorDecision(params: {
   proposalDigest: string;
   decision: "approve" | "reject";
   bearerToken?: string;
+  signal?: AbortSignal;
 }): Promise<IncidentRecord | null> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/incidents/${encodeURIComponent(params.incidentId)}/${params.decision}`;
@@ -362,6 +449,7 @@ export async function submitOperatorDecision(params: {
     method: "POST",
     headers: buildHeaders(base, params.bearerToken, true),
     body: JSON.stringify({ proposal_digest: params.proposalDigest }),
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -384,6 +472,7 @@ export async function toggleWorkloadPause(params: {
   workloadId: string;
   paused: boolean;
   bearerToken?: string;
+  signal?: AbortSignal;
 }): Promise<{ paused: boolean }> {
   const base = params.baseUrl.replace(/\/+$/, "");
   const path = `/workloads/${encodeURIComponent(params.workloadId)}/pause`;
@@ -391,6 +480,7 @@ export async function toggleWorkloadPause(params: {
     method: "POST",
     headers: buildHeaders(base, params.bearerToken, true),
     body: JSON.stringify({ paused: params.paused }),
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -429,6 +519,7 @@ export async function fetchLatestSimulation(params: {
   baseUrl: string;
   workloadId: string;
   bearerToken: string;
+  signal?: AbortSignal;
 }): Promise<SimulationRun | null> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
@@ -437,6 +528,7 @@ export async function fetchLatestSimulation(params: {
   const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations`;
   const res = await fetch(`${base}${path}`, {
     headers: buildStrictTokenHeaders(params.bearerToken),
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -453,6 +545,7 @@ export async function fetchSimulationById(params: {
   workloadId: string;
   simulationId: string;
   bearerToken: string;
+  signal?: AbortSignal;
 }): Promise<SimulationRun | null> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
@@ -461,6 +554,7 @@ export async function fetchSimulationById(params: {
   const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations/${encodeURIComponent(params.simulationId)}`;
   const res = await fetch(`${base}${path}`, {
     headers: buildStrictTokenHeaders(params.bearerToken),
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -471,29 +565,29 @@ export async function fetchSimulationById(params: {
 
 /**
  * Start a bounded workload simulation via POST /workloads/{id}/simulations.
- * Sends strictly { scenario, mode, requests, rps } per docs/SIMULATOR_API.md.
+ * Send duration/intensity for live runs or the legacy request-count shape.
  */
 export async function startSimulation(params: {
   baseUrl: string;
   workloadId: string;
   request: StartSimulationRequest;
   bearerToken: string;
+  signal?: AbortSignal;
 }): Promise<SimulationRun> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
     throw new Error("Operator API base URL is required.");
   }
   const path = `/workloads/${encodeURIComponent(params.workloadId)}/simulations`;
-  const body: StartSimulationRequest = {
-    scenario: params.request.scenario,
-    mode: params.request.mode,
-    requests: params.request.requests,
-    rps: params.request.rps,
-  };
+  const { scenario, mode } = params.request;
+  const body: StartSimulationRequest = "intensity" in params.request
+    ? { scenario, mode: "live", intensity: params.request.intensity, duration_seconds: params.request.duration_seconds }
+    : { scenario, mode, requests: params.request.requests, rps: params.request.rps };
   const res = await fetch(`${base}${path}`, {
     method: "POST",
     headers: buildStrictTokenHeaders(params.bearerToken, true),
     body: JSON.stringify(body),
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);
@@ -514,6 +608,7 @@ export async function stopSimulation(params: {
   workloadId: string;
   simulationId: string;
   bearerToken: string;
+  signal?: AbortSignal;
 }): Promise<SimulationRun> {
   const base = params.baseUrl.replace(/\/+$/, "");
   if (!base) {
@@ -524,6 +619,7 @@ export async function stopSimulation(params: {
     method: "POST",
     headers: buildStrictTokenHeaders(params.bearerToken, true),
     body: "{}",
+    signal: params.signal,
   });
   if (!res.ok) {
     throw await readApiError(res, path);

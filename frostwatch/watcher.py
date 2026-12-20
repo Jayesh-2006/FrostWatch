@@ -131,7 +131,8 @@ class Assessment:
     baseline: list[dict]
 
 
-def assess_window(workload: Workload, evidence: Evidence, window: Window, previous: dict) -> Assessment:
+def assess_window(workload: Workload, evidence: Evidence, window: Window, previous: dict, *,
+                  cadence_seconds=60, freeze_baseline=False) -> Assessment:
     """Advance bounded healthy history and reserve investigations by detected mechanism."""
     thresholds = workload.detection
     end = window.end.isoformat()
@@ -148,7 +149,7 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
         last = None
         state.clear()
 
-    consecutive = last == (window.end - timedelta(minutes=1)).isoformat()
+    consecutive = last == (window.end - timedelta(seconds=cadence_seconds)).isoformat()
     state.update(window_end=end, signal_streaks={}, anomaly_streak=0, recovery_streak=0)
     if last and not consecutive:
         state["recovering"] = True
@@ -162,31 +163,81 @@ def assess_window(workload: Workload, evidence: Evidence, window: Window, previo
             or any(coverage.get(source, {}).get(key) for source in ("app", "waf")
                    for key in ("truncated", "malformed"))):
         state["recovering"] = True
+        state.pop("pending_healthy_minute", None)
         return assessment
 
     healthy = previous.get("healthy_minutes", [])
+    current = evidence.minutes[-1]
+    if cadence_seconds < 60:
+        # Exclude any historical bucket overlapping the rolling observation.
+        healthy = [row for row in healthy if row["end"] <= current["start"]][-workload.window_minutes:]
+        pending = previous.get("pending_healthy_minute")
+        if freeze_baseline:
+            state.pop("pending_healthy_minute", None)
+        elif pending and pending["end"] <= current["start"]:
+            healthy = [*healthy, pending][-workload.window_minutes:]
+            state.pop("pending_healthy_minute", None)
+        if healthy and window.end - datetime.fromisoformat(healthy[-1]["end"]) > timedelta(seconds=workload.aggregate_ttl_seconds):
+            healthy = []
+            state["healthy_minutes"] = []
     if len(healthy) != workload.window_minutes:
-        healthy = evidence.minutes[:-1]
-        if any(row["app_requests"] < thresholds.minimum_requests for row in healthy):
+        candidates = evidence.minutes[:-1]
+        if cadence_seconds < 60:
+            # Warm from non-overlapping, sufficiently populated observations;
+            # reject historical login abuse, edge blocks and concentrated activity.
+            if freeze_baseline:
+                return assessment
+            candidates = [row for row in candidates if row["app_requests"] >= thresholds.minimum_requests
+                          and not row.get("waf_terminated") and row.get("login_failures", 0) < thresholds.login_failure_count
+                          and not row.get("app_without_waf_match") and not row.get("waf_unjoined_allows")
+                          and row["start"] >= previous.get("last_anomaly_end", "")]
+            if len(candidates) == workload.window_minutes:
+                for index, row in enumerate(candidates):
+                    others = [value for position, value in enumerate(candidates) if position != index]
+                    if detect(evidence_blocks([*others, row]), thresholds)[0]:
+                        return assessment
+            if len(candidates) != workload.window_minutes:
+                return assessment
+        elif any(row["app_requests"] < thresholds.minimum_requests for row in candidates):
             return assessment
+        healthy = candidates
     state["healthy_minutes"] = healthy
     assessment.baseline = healthy
-    current = evidence.minutes[-1]
     assessment.blocks = evidence_blocks([*healthy, current])
     assessment.signals, assessment.hypotheses = detect(assessment.blocks, thresholds)
+    if cadence_seconds < 60 and not current["app_requests"] and not current["waf_requests"]:
+        # An empty rolling capture does not establish zero incoming traffic.
+        assessment.signals = []
+        assessment.hypotheses = []
+        state["recovering"] = True
+        state.pop("pending_healthy_minute", None)
+        return assessment
     if not assessment.signals:
         if current["app_requests"] < thresholds.minimum_requests:
             state["recovering"] = True
+            state.pop("pending_healthy_minute", None)
+            return assessment
+        if cadence_seconds < 60 and (current.get("app_without_waf_match") or current.get("waf_unjoined_allows")):
+            state["recovering"] = True
+            state.pop("pending_healthy_minute", None)
             return assessment
         assessment.decision = "normal"
         recovery = (previous.get("recovery_streak", 0) if consecutive else 0) + 1
-        if not state.get("recovering") or recovery >= thresholds.recovery_minutes:
-            state.update(healthy_minutes=[*healthy[1:], current], recovering=False)
+        recovery_needed = thresholds.recovery_minutes * (60 // cadence_seconds)
+        if freeze_baseline:
+            state["recovering"] = True
+        elif not state.get("recovering") or recovery >= recovery_needed:
+            if cadence_seconds == 60:
+                state.update(healthy_minutes=[*healthy[1:], current], recovering=False)
+            elif healthy[-1]["end"] <= current["start"] and not state.get("pending_healthy_minute"):
+                state.update(pending_healthy_minute=current, recovering=False)
         else:
             state["recovery_streak"] = recovery
         return assessment
 
     prior_streaks = previous.get("signal_streaks", {}) if consecutive else {}
+    state.pop("pending_healthy_minute", None)
+    state["last_anomaly_end"] = end
     state.update(recovering=True, signal_streaks={signal: prior_streaks.get(signal, 0) + 1
                                                  for signal in assessment.signals},
                  anomaly_streak=(previous.get("anomaly_streak", 0) if consecutive else 0) + 1)
